@@ -1,0 +1,96 @@
+# GameSub4Deck 部署与坑
+
+## 架构
+
+```
+PeaSyo 音频 → 默认 sink monitor → feeder.py（venv，48k→16k mono，VASR 帧）
+  → GameSub worker（/home/deck/gamesub，radio/npc/music/police 四库）
+  → 127.0.0.1:8765 /state → hud_inject.py（CDP push）→ PeaSyo 页面内 overlay
+```
+
+- 插件后端只做编排，numpy/scipy 都在 `/home/deck/gamesub/venv`。
+- HUD 必须注入 PeaSyo 页面：Steam 游戏模式（gamescope）下第三方窗口叠不到全屏游戏上。
+
+## 致命坑：绝不能让插件启动/重启 PeaSyo
+
+PeaSyo 由 Steam 启动，插件若自己 `flatpak run` 一个带 `--remote-debugging-port`
+的实例，会出现两个实例抢单实例锁，Steam 反复拉起 → 无限重启。
+`_ensure_peasyo_debug()` 现在只做只读检测，缺端口时返回提示，绝不 kill/spawn。
+
+调试端口的最终方案：**改快捷方式目标为包装脚本**，启动选项留空。
+- 脚本 `/home/deck/gamesub/peasyo-cdp.sh`：无参数时自己拼
+  `flatpak run --branch=stable --arch=x86_64 --command=run.sh io.github.Geocld.PeaSyo4Desk --remote-debugging-port=9223`。
+- Steam 对非 Steam 快捷方式的 LaunchOptions 处理很坑：写纯参数会被插到 Exe 之后、
+  app id 之前（flatpak 报 Unknown option）；写 `%command%` 在非 Steam 快捷方式上会展开为空
+  （sh 报 command not found）。只有换 Exe 可靠。
+- Steam 只有在 Exe 是 `/usr/bin/flatpak` 时才自动补 `run --branch...` 参数；换成脚本后
+  必须自己拼，见上面的无参数分支。
+插件 QAM 里有「复制启动参数」按钮：SteamOS 没有 xclip/xsel，`xclip_lite.py` 用 ctypes
+直连 libX11 自持 CLIPBOARD（DISPLAY=:0），复制后到启动选项粘贴即可。
+
+## 致命坑 2：Decky 里不能用 sys.executable 起脚本
+
+Decky 后端的 `sys.executable` 是 **PluginLoader 本体**（PyInstaller）。用它去跑
+`xclip_lite.py` / `hud_inject.py` 会再拉起一个 Decky Loader 实例；两个 Loader
+同时注入 Steam UI，会把游戏模式会话搞崩（gamescope-session 失败、mangoapp 报
+`X11: Failed to open display :0`，黑屏循环）。现在统一用 `/usr/bin/python3`。
+
+## HUD 位置/字号
+
+- 位置三档：0 底部（bottom 5%）、1 顶部（top 1.5%，贴屏幕最上沿）、2 **中下（top 46.8% / bottom 25.2%）**——
+  这是 GameSub 原始设计，文字贴在约 75% 高度，不挡画面中央。**不要做成垂直居中**。
+- 字号：小 2.2vh / 中 3.2vh / 大 4.4vh（1280×800 上约 16/23/32px）。
+- overlay 带版本号 `OVERLAY_VERSION`，改样式时必须 +1，否则页面里旧代码不会更新。
+- 注入进程用 `systemd-run --user --unit gamesub-hud` 常驻，插件重载/SSH 断开都不会掉。
+
+## 启动/消失相关（2026-12-06 连续踩坑）
+
+- `plugin.json` 的 `flags: ["_root"]` 会让插件后端以 **root** 运行，`systemctl --user`
+  指向 root 的用户管理器 → 从 QAM 点启动必失败。已去掉 `_root`，后端必须是 deck。
+- 不要用 `systemd-run` 起临时 unit：同名 unit 会报 “already loaded or has a fragment file”。
+  现在写正式 unit 文件到 `~/.config/systemd/user/`，`daemon-reload` + `restart`。
+- 采集+识别（gamesub-core）、HUD 注入（gamesub-hud）都跑 systemd 用户服务，
+  SSH 断开、插件重载都不会掉。
+- **PeaSyo 页面重渲染会删掉注入的 overlay**（元素没了但 `__gamesubOverlayVersion` 还在）。
+  push 循环必须每轮检查 `document.getElementById('__gamesub_overlay')`，缺失就重装，
+  只比版本号会漏。这是“字幕时有时无/切电台消失”的根因。
+
+## 警频优先
+
+警频识别不能只看 `source_kind == 'police'`：worker 会把同时命中的警频+音乐合并成
+`source_kind='mixed'`（文本换行拼接）。必须查 `/state` 的 `channels`，取 `channel`
+以 `police` 开头的条目，只用它的文本；没有 channels 时退回查 `audio_id`。
+
+`POLICE_SILENCE_SECONDS = 60`：`source_kind == 'police'` 的字幕出现后一直显示，
+其它来源（music/radio/npc）不能顶掉；每次新警频都会重置计时，**60 秒没有新警频**
+才视为警情结束、让位给其它来源。用假 /state 时间线验证过：
+警频 0-4s → 音乐 3-10s（被压制）→ 空 10-12s（保持）→ 警频二 12-16s → 音乐 16s+
+（被压制到 19.2s）。
+
+## 字幕闪烁
+
+worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒保持**（HOLD_SECONDS，实测间隙可达 16s）：
+没有新字幕时继续显示上一条，超过 12 秒才清。实测 45 秒只有 0.5 秒空白。
+
+## 2026-12-06 子代理审查修复（同类问题）
+
+- 重装 overlay 后必须清 `window.__gamesubKey`，否则首帧被去重跳过 → 空白。
+- `INSTALL_JS` 版本号改为模板注入，只改 `OVERLAY_VERSION` 一处。
+- start 在 core 活着但 hud 死了时要补起 hud；失败时两个服务都要停。
+- stop 顺序：先停 hud 服务，再用注入器 `remove` 删 overlay（带握手校验）。
+- unit 加 StartLimitIntervalSec=300/Burst=5，避免崩溃无限重启。
+- CDP 握手遇 EOF 要报错，不能死循环；evaluate 超时按连接失效处理并重连。
+- 页面选择优先 URL 含 webStream 的 target，并按 target id 判断切换，换页清 hold。
+- start/stop/restart 用 asyncio.Lock 串行化。
+- `_kill_orphans` 用精确路径匹配，并等 8765 释放。
+- unit 文件原子写 + 检查 daemon-reload + reset-failed 旧 transient。
+- run-core.sh 加 pipefail；feeder 在 parec EOF 时非 0 退出。
+- 前端 mount 时 get_caption 同步档位，切换 await 结果。
+
+## 其它坑
+
+- Decky 后端是 PyInstaller 的 Python，**没有 numpy/scipy**，所以 feeder 必须用 venv python。
+- Decky 注入的 `LD_LIBRARY_PATH` 会让子进程加载错误库，起子进程前要清空。
+- `app://` 页面 fetch `http://127.0.0.1:8765` 会被 CSP 拦，所以用 CDP push 而不是页面轮询。
+- 插件目录属主偶尔变 root（`sudo` 操作后），`chown -R deck:deck` 才能写。
+- 警察资源首次使用要跑 `python -m gamesub.prepare_resources .`（zstandard + numba，数分钟）。

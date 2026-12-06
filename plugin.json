@@ -1,0 +1,17 @@
+{
+  "name": "GameSub4Deck",
+  "version": "0.2.6",
+  "author": "K'",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "ps5",
+      "streaming",
+      "subtitle",
+      "translation"
+    ],
+    "description": "GTA6 电台/路人/警频中文实时字幕（PeaSyo 串流 HUD）",
+    "image": ""
+  }
+}
