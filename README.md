@@ -78,6 +78,19 @@ npm run build   # 输出 dist/index.js
 - 字幕库的识别准确率取决于 GameSub 资源包的版本。
 - 本项目不附带任何第三方资源，GameSub 资源包的获取与使用请遵循其作者的规定。
 
+## 致谢
+
+本项目建立在以下上游工作之上（本仓库不包含、不再分发它们的代码或资源）：
+
+- **[GameSub / Veyra-NRVideo](https://github.com/Likely7/Veyra-NRVideo)**（Likely7）— 离线音频指纹识别 worker 与资源库，GPL-3.0
+- **[Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)**（liusihang）— GameSub 本地化分支：警频/电台/路人/歌曲模块与资源清单
+- **[PeaSyo4Desk](https://github.com/Geocld/PeaSyo4Desk)**（Geocld）— PS5 串流客户端，HUD 注入目标
+- **[Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)** — 插件运行时，GPL-3.0
+- **audfprint**（Dan Ellis）— GameSub 指纹算法来源
+- **PipeWire / gamescope / SteamOS** — 音频采集与游戏模式合成
+
+完整说明见 [docs/ACKNOWLEDGEMENTS.zh.md](docs/ACKNOWLEDGEMENTS.zh.md)。
+
 ## License
 
 MIT（仅覆盖本仓库代码）。GameSub / PeaSyo / GTA6 相关内容归各自权利人所有。
