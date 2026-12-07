@@ -48,7 +48,7 @@ const DEFAULTS: Settings = {
   police_stack: true,
   support: true,
   top_caption: true,
-  top_npc: false,
+  top_npc: true,
 };
 
 const getStatus = callable<[], Status>("status");
@@ -164,7 +164,7 @@ function Content() {
     <>
       <PanelSection title="GameSub 字幕">
         <PanelSectionRow>
-          <Row label="插件版本" value="0.5.1" />
+          <Row label="插件版本" value="0.5.2" />
         </PanelSectionRow>
         <PanelSectionRow>
           <Row label="状态" value={st?.running ? "运行中" : "已停止"} color={st?.running ? "#4caf50" : "#9e9e9e"} />
@@ -239,7 +239,7 @@ function Content() {
         <PanelSectionRow>
           <ToggleField
             label="顶部显示路人"
-            description="关闭时顶部只显示电台/播客；警情在左、歌词在右"
+            description="默认显示；关闭后顶部只显示电台/播客，警情在左、歌词在右"
             checked={cfg.top_npc}
             onChange={(v: boolean) => patch({ top_npc: v })}
           />

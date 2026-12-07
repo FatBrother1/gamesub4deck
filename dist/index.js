@@ -87,7 +87,7 @@ const DEFAULTS = {
     police_stack: true,
     support: true,
     top_caption: true,
-    top_npc: false,
+    top_npc: true,
 };
 const getStatus = callable("status");
 const doStart = callable("start");
@@ -197,7 +197,7 @@ function Content() {
     return (SP_REACT.createElement(SP_REACT.Fragment, null,
         SP_REACT.createElement(DFL.PanelSection, { title: "GameSub \u5B57\u5E55" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.1" })),
+                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.2" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u72B6\u6001", value: st?.running ? "运行中" : "已停止", color: st?.running ? "#4caf50" : "#9e9e9e" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
@@ -229,7 +229,7 @@ function Content() {
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ToggleField, { label: "\u9876\u90E8\u5B57\u5E55", description: "\u5173\u95ED\u540E\u9876\u90E8\u5B8C\u5168\u4E0D\u663E\u793A\u5B57\u5E55", checked: cfg.top_caption, onChange: (v) => patch({ top_caption: v }) })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(DFL.ToggleField, { label: "\u9876\u90E8\u663E\u793A\u8DEF\u4EBA", description: "\u5173\u95ED\u65F6\u9876\u90E8\u53EA\u663E\u793A\u7535\u53F0/\u64AD\u5BA2\uFF1B\u8B66\u60C5\u5728\u5DE6\u3001\u6B4C\u8BCD\u5728\u53F3", checked: cfg.top_npc, onChange: (v) => patch({ top_npc: v }) }))),
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u9876\u90E8\u663E\u793A\u8DEF\u4EBA", description: "\u9ED8\u8BA4\u663E\u793A\uFF1B\u5173\u95ED\u540E\u9876\u90E8\u53EA\u663E\u793A\u7535\u53F0/\u64AD\u5BA2\uFF0C\u8B66\u60C5\u5728\u5DE6\u3001\u6B4C\u8BCD\u5728\u53F3", checked: cfg.top_npc, onChange: (v) => patch({ top_npc: v }) }))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u5B57\u5E55\u8BED\u8A00\u4E0E\u65F6\u95F4" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u8BED\u8A00", value: ["中文优先", "仅原文", "双语"][cfg.lang] ?? "中文优先" })),

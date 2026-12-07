@@ -42,7 +42,7 @@ SETTINGS_DEFAULTS = {
     "police_stack": True,
     "support": True,
     "top_caption": True,
-    "top_npc": False,
+    "top_npc": True,
 }
 
 INSTALL_JS_TEMPLATE = r"""
@@ -859,18 +859,17 @@ def push_loop():
                 last_radio_at = now
 
             # 顶部只保留电台/播客（可选路人）；警情在左侧，歌词在右侧
-            had_text = has_text
             state, top_kinds = filter_top(state, settings["top_caption"], settings["top_npc"])
             has_text = bool(state.get("translated_text") or state.get("source_text"))
 
-            # 句子间隙保持上一条，避免闪烁；RESET/GAP 由上面的 clear 事件精确截断
+            # 句子间隙保持上一条，避免闪烁；RESET/GAP 由上面的 clear 事件精确截断。
+            # 注意：警情/歌词出现在当前快照时不能清掉电台 hold——警情走左侧、
+            # 歌词走右侧，顶部电台上一句应继续保留到 30 秒，否则一进歌曲/警情
+            # 顶部字幕就立刻消失，看起来“时有时无”。
             if has_text:
                 last_payload = dict(state)
                 last_text_at = now
                 gap_since = 0.0
-            elif had_text:
-                # 当前是警情/歌词/被关闭的路人：顶部不保留旧电台字幕
-                last_payload = None
             elif last_payload is not None:
                 # 保持中的那条如果已被用户关掉频道，或路人该让位，就立即丢弃
                 lp_kind = _kind(last_payload.get("source_kind"))

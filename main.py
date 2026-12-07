@@ -425,7 +425,7 @@ class Plugin:
             "police_stack": True,
             "support": True,
             "top_caption": True,       # 顶部字幕总开关
-            "top_npc": False,          # 顶部是否显示路人（默认只显示电台/播客）
+            "top_npc": True,           # 顶部是否显示路人（默认显示；关掉则只剩电台/播客）
         }
         try:
             with open(os.path.join(GS, "settings.json"), encoding="utf-8") as f:
