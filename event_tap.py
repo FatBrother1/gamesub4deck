@@ -12,7 +12,7 @@ import time
 
 STATE_DIR = "/home/deck/gamesub"
 STATE_FILE = os.path.join(STATE_DIR, "hud_state.json")
-MAX_POLICE_LINES = 5
+MAX_POLICE_LINES = 3
 
 state = {
     "police": None,            # 最新 police status

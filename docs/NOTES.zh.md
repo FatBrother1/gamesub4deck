@@ -239,3 +239,8 @@ v0.5.4 把 `MAX_POLICE_LINES` 提到 5 后，`hud_inject.py` 仍用 `lines[:3]` 
 
 另：卡片本身仍按 worker 的 police 事件实时更新（0.0 秒落盘）；没有新内容时说明
 worker 没有识别到该句警频（指纹库覆盖），不是 HUD 丢更新。
+
+## 警频栈恢复 3 条（v0.5.8，2026-12-07）
+
+5 条堆叠会压到左下地图，`MAX_POLICE_LINES` 与 `POLICE_STACK_MAX` 改回 3；
+保留最新 3 条、最新置顶。overlay 不变（v19）。
