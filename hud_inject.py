@@ -26,6 +26,7 @@ POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警�
 POLICE_HOLD_SECONDS = 90.0   # 警频字幕在句子间隙最多保持 90 秒
 GAP_HOLD_SECONDS = 3.0       # 明确收到 GAP/格式变化后只保持 3 秒
 POLICE_STATUS_MAX_AGE = 180.0
+POLICE_STACK_MAX = 5       # 与 event_tap.MAX_POLICE_LINES 一致
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
 PANELS_FILE = "/home/deck/gamesub/panels.json"
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
@@ -932,7 +933,7 @@ def push_loop():
             if chans["police"]:
                 lines = hs.get("police_lines") or []
                 stack = []
-                for item in lines[:3]:
+                for item in lines[-POLICE_STACK_MAX:]:
                     if not isinstance(item, dict):
                         continue
                     ttl = float(item.get("until") or 0) - now_wall

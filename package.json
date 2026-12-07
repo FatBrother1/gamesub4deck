@@ -1,6 +1,6 @@
 {
   "name": "GameSub4Deck",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "GTA6 live subtitle HUD for PeaSyo streaming on Steam Deck",
   "type": "module",
   "main": "main.py",
