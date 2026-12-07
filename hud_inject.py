@@ -31,7 +31,7 @@ CAPTION_FILE = "/home/deck/gamesub/caption.json"
 PANELS_FILE = "/home/deck/gamesub/panels.json"
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
 HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
-OVERLAY_VERSION = 18
+OVERLAY_VERSION = 19
 
 SETTINGS_DEFAULTS = {
     "lang": 0,
@@ -382,10 +382,10 @@ INSTALL_JS_TEMPLATE = r"""
       window.__gamesubDepSig = null;
     }
 
-    // 警频字幕栈（最多 3 路，各自到期由 Python 侧维护）
+    // 警频字幕栈（最多 5 条，最新在上；到期由 Python 侧维护）
     stack.innerHTML = '';
     if (s.police_stack !== false && lines.length) {
-      for (const item of lines) {
+      for (const item of lines.slice().reverse()) {
         const plate = document.createElement('div');
         plate.style.cssText = 'background:rgba(8,8,8,' + opPct + ');border-left:3px solid #ff8a80;' +
           'border-radius:4px;padding:4px 8px;color:#fff;font-size:12.5px;line-height:1.35;' +

@@ -205,7 +205,7 @@ function Content() {
     return (SP_REACT.createElement(SP_REACT.Fragment, null,
         SP_REACT.createElement(DFL.PanelSection, { title: "GameSub \u5B57\u5E55" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.6" })),
+                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.7" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u72B6\u6001", value: st?.running ? "运行中" : "已停止", color: st?.running ? "#4caf50" : "#9e9e9e" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
