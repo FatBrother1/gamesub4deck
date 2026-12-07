@@ -77,14 +77,24 @@ function FaClosedCaptioning (props) {
   return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M464 64H48C21.5 64 0 85.5 0 112v288c0 26.5 21.5 48 48 48h416c26.5 0 48-21.5 48-48V112c0-26.5-21.5-48-48-48zM218.1 287.7c2.8-2.5 7.1-2.1 9.2.9l19.5 27.7c1.7 2.4 1.5 5.6-.5 7.7-53.6 56.8-172.8 32.1-172.8-67.9 0-97.3 121.7-119.5 172.5-70.1 2.1 2 2.5 3.2 1 5.7l-17.5 30.5c-1.9 3.1-6.2 4-9.1 1.7-40.8-32-94.6-14.9-94.6 31.2.1 48 51.1 70.5 92.3 32.6zm190.4 0c2.8-2.5 7.1-2.1 9.2.9l19.5 27.7c1.7 2.4 1.5 5.6-.5 7.7-53.5 56.9-172.7 32.1-172.7-67.9 0-97.3 121.7-119.5 172.5-70.1 2.1 2 2.5 3.2 1 5.7L420 222.2c-1.9 3.1-6.2 4-9.1 1.7-40.8-32-94.6-14.9-94.6 31.2 0 48 51 70.5 92.2 32.6z"},"child":[]}]})(props);
 }
 
+const DEFAULTS = {
+    lang: 0,
+    offset_ms: 0,
+    npc_mode: "precision",
+    channels: { radio: true, npc: true, music: true, police: true },
+    panels: { police: true, music: true },
+    police_detail: true,
+    police_stack: true,
+    support: true,
+};
 const getStatus = callable("status");
 const doStart = callable("start");
 const doStop = callable("stop");
 const doRestart = callable("restart");
 const setCaption = callable("set_caption");
 const getCaption = callable("get_caption");
-const getPanels = callable("get_panels");
-const setPanels = callable("set_panels");
+const getSettings = callable("get_settings");
+const updateSettings = callable("update_settings");
 function Row({ label, value, color }) {
     return (SP_REACT.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: "12px", padding: "2px 0", gap: "8px" } },
         SP_REACT.createElement("span", { style: { opacity: 0.7, flexShrink: 0 } }, label),
@@ -95,8 +105,7 @@ function Content() {
     const [msg, setMsg] = SP_REACT.useState("");
     const [size, setSize] = SP_REACT.useState(1);
     const [pos, setPos] = SP_REACT.useState(1);
-    const [policeOn, setPoliceOn] = SP_REACT.useState(true);
-    const [musicOn, setMusicOn] = SP_REACT.useState(true);
+    const [cfg, setCfg] = SP_REACT.useState(DEFAULTS);
     const refresh = async () => {
         try {
             setSt(await getStatus());
@@ -107,10 +116,14 @@ function Content() {
     };
     SP_REACT.useEffect(() => {
         refresh();
-        getPanels().then((r) => {
+        getSettings().then((r) => {
             if (r) {
-                setPoliceOn(r.police !== false);
-                setMusicOn(r.music !== false);
+                setCfg({
+                    ...DEFAULTS,
+                    ...r,
+                    channels: { ...DEFAULTS.channels, ...(r.channels ?? {}) },
+                    panels: { ...DEFAULTS.panels, ...(r.panels ?? {}) },
+                });
             }
         }).catch(() => { });
         getCaption().then((r) => {
@@ -122,6 +135,26 @@ function Content() {
         const t = setInterval(refresh, 3000);
         return () => clearInterval(t);
     }, []);
+    const patch = async (p) => {
+        setCfg((c) => ({
+            ...c,
+            ...p,
+            channels: { ...c.channels, ...(p.channels ?? {}) },
+            panels: { ...c.panels, ...(p.panels ?? {}) },
+        }));
+        const r = await updateSettings(p);
+        if (r?.ok && r.settings) {
+            setCfg({
+                ...DEFAULTS,
+                ...r.settings,
+                channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
+                panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
+            });
+        }
+        else if (!r?.ok) {
+            setMsg(r?.msg ?? "设置保存失败");
+        }
+    };
     const onStart = async () => {
         const r = await doStart();
         setMsg(r?.msg ?? "");
@@ -137,6 +170,8 @@ function Content() {
         setMsg(r?.msg ?? "");
         refresh();
     };
+    const offset = cfg.offset_ms || 0;
+    const offsetText = offset === 0 ? "0" : (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s";
     return (SP_REACT.createElement(SP_REACT.Fragment, null,
         SP_REACT.createElement(DFL.PanelSection, { title: "GameSub \u5B57\u5E55" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
@@ -157,25 +192,43 @@ function Content() {
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onStop, disabled: !st?.running }, "\u505C\u6B62\u5B57\u5E55")),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onRestart }, "\u91CD\u542F"))),
-        SP_REACT.createElement(DFL.PanelSection, { title: "\u9762\u677F" },
+        SP_REACT.createElement(DFL.PanelSection, { title: "\u9891\u9053\u5B57\u5E55" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u60C5\u5361\uFF08\u5DE6\u4E0A\uFF09", description: "\u8B66\u65B9\u72B6\u6001\u3001\u4E8B\u5B9E\u5E74\u9F84\u3001\u8C03\u5EA6\u64AD\u62A5\u3001\u8F7D\u5177", checked: policeOn, onChange: async (v) => {
-                        setPoliceOn(v);
-                        const r = await setPanels(v, musicOn);
-                        if (!r?.ok) {
-                            setPoliceOn(!v);
-                            setMsg(r?.msg ?? "切换失败");
-                        }
-                    } })),
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u7535\u53F0 / \u64AD\u5BA2", checked: cfg.channels.radio, onChange: (v) => patch({ channels: { ...cfg.channels, radio: v } }) })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(DFL.ToggleField, { label: "\u6EDA\u52A8\u6B4C\u8BCD\uFF08\u53F3\u4FA7\uFF09", description: "\u6B4C\u540D/\u6B4C\u624B + \u4E0A/\u4E2D/\u4E0B\u4E09\u884C\u6B4C\u8BCD", checked: musicOn, onChange: async (v) => {
-                        setMusicOn(v);
-                        const r = await setPanels(policeOn, v);
-                        if (!r?.ok) {
-                            setMusicOn(!v);
-                            setMsg(r?.msg ?? "切换失败");
-                        }
-                    } }))),
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8DEF\u4EBA NPC", description: "\u7535\u53F0\u6216\u97F3\u4E50\u5728\u573A\u65F6\u81EA\u52A8\u8BA9\u4F4D", checked: cfg.channels.npc, onChange: (v) => patch({ channels: { ...cfg.channels, npc: v } }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u97F3\u4E50\u6B4C\u8BCD", checked: cfg.channels.music, onChange: (v) => patch({ channels: { ...cfg.channels, music: v } }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u7528\u7535\u53F0", checked: cfg.channels.police, onChange: (v) => patch({ channels: { ...cfg.channels, police: v } }) }))),
+        SP_REACT.createElement(DFL.PanelSection, { title: "\u5B57\u5E55\u8BED\u8A00\u4E0E\u65F6\u95F4" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(Row, { label: "\u8BED\u8A00", value: ["中文优先", "仅原文", "双语"][cfg.lang] ?? "中文优先" })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ lang: (cfg.lang + 1) % 3 }) }, "\u5207\u6362\u8BED\u8A00\u6A21\u5F0F")),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(Row, { label: "\u65F6\u95F4\u5FAE\u8C03", value: offsetText, color: offset === 0 ? "#dcdedf" : "#81d4fa" })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ offset_ms: Math.min(5000, offset + 100) }) }, "\u63D0\u524D 0.1 \u79D2")),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ offset_ms: Math.max(-5e3, offset - 100) }) }, "\u5EF6\u540E 0.1 \u79D2")),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ offset_ms: 0 }) }, "\u590D\u4F4D\u65F6\u95F4\u5FAE\u8C03")),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(Row, { label: "NPC \u6A21\u5F0F", value: cfg.npc_mode === "completion" ? "补全模式" : "精确匹配" })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ npc_mode: cfg.npc_mode === "completion" ? "precision" : "completion" }) }, "\u5207\u6362 NPC \u6A21\u5F0F"))),
+        SP_REACT.createElement(DFL.PanelSection, { title: "\u8B66\u60C5\u663E\u793A" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8BE6\u7EC6\u4FE1\u606F", description: "\u8F7D\u5177\u3001\u4F4D\u7F6E\u3001\u5916\u89C2\u3001\u8863\u7740\u3001\u5A01\u80C1\u3001\u5ACC\u7591", checked: cfg.police_detail, onChange: (v) => patch({ police_detail: v }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u652F\u63F4 / \u8DEF\u969C", description: "\u8C03\u6D3E\u3001\u5230\u573A\u3001\u8DEF\u969C\u7B49\u52A8\u6001\u6807\u8BC6", checked: cfg.support, onChange: (v) => patch({ support: v }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u9891\u4E09\u8DEF\u5B57\u5E55\u6808", description: "\u540C\u65F6\u663E\u793A\u6700\u8FD1 3 \u6761\u8B66\u9891\uFF0C\u5404\u81EA\u5230\u671F", checked: cfg.police_stack, onChange: (v) => patch({ police_stack: v }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u60C5\u5361\uFF08\u5DE6\u4E0A\uFF09", description: "\u72B6\u6001\u3001\u4E8B\u5B9E\u5E74\u9F84\u3001\u8C03\u5EA6\u64AD\u62A5", checked: cfg.panels.police, onChange: (v) => patch({ panels: { ...cfg.panels, police: v } }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u6EDA\u52A8\u6B4C\u8BCD\uFF08\u53F3\u4FA7\uFF09", description: "\u6B4C\u540D/\u6B4C\u624B + \u4E0A/\u4E2D/\u4E0B\u4E09\u884C\u6B4C\u8BCD", checked: cfg.panels.music, onChange: (v) => patch({ panels: { ...cfg.panels, music: v } }) }))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u5B57\u5E55\u6837\u5F0F" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u5B57\u53F7", value: ["小", "中", "大"][size] ?? "中" })),

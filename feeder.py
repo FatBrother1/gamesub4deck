@@ -20,6 +20,21 @@ SRC_RATE = 48000
 SRC_CH = 2
 FRAME_SECONDS = 0.25
 EPOCH = 1
+SETTINGS_FILE = "/home/deck/gamesub/settings.json"
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        off = int(d.get("offset_ms", 0))
+        mode = d.get("npc_mode", "precision")
+    except (OSError, ValueError, TypeError):
+        return 0, "precision"
+    off = max(-5000, min(5000, off))
+    if mode not in ("precision", "completion"):
+        mode = "precision"
+    return off, mode
 
 
 def send(kind, playout_us, payload=b""):
@@ -32,9 +47,12 @@ def main():
     if not sink:
         sys.stderr.write("usage: feeder.py <monitor-source>\n")
         return 2
+    offset_ms, npc_mode = load_settings()
+    npc_revision = 0
     cfg = {
         "protocol": 2, "sample_rate": RATE, "channels": 1, "channel_mask": 4,
-        "sample_format": "f32le", "offset_ms": 0, "npc_mode": "precision",
+        "sample_format": "f32le", "offset_ms": offset_ms, "npc_mode": npc_mode,
+        "npc_mode_revision": npc_revision,
         "caption_size": 1, "caption_position": 0,
     }
     send(1, 0, json.dumps(cfg).encode())
@@ -46,6 +64,7 @@ def main():
     chunk = int(SRC_RATE * FRAME_SECONDS) * SRC_CH * 2
     g = gcd(SRC_RATE, RATE)
     up, down = RATE // g, SRC_RATE // g
+    last_cfg_check = time.monotonic()
     try:
         while True:
             raw = parec.stdout.read(chunk)
@@ -59,6 +78,18 @@ def main():
             y = y.reshape(-1, SRC_CH).mean(axis=1)
             if SRC_RATE != RATE:
                 y = resample_poly(y, up, down).astype("float32")
+            # 设置变更（时间微调 / NPC 模式）→ 中途重发 CONFIG，无需重启管道
+            now = time.monotonic()
+            if now - last_cfg_check >= 1.0:
+                last_cfg_check = now
+                new_off, new_mode = load_settings()
+                if new_off != offset_ms or new_mode != npc_mode:
+                    if new_mode != npc_mode:
+                        npc_revision += 1
+                    offset_ms, npc_mode = new_off, new_mode
+                    cfg.update(offset_ms=offset_ms, npc_mode=npc_mode,
+                               npc_mode_revision=npc_revision)
+                    send(1, 0, json.dumps(cfg).encode())
             send(3, int(time.monotonic_ns() // 1000), y.astype("<f4").tobytes())
     except (BrokenPipeError, OSError):
         pass

@@ -23,8 +23,25 @@ HUD = os.environ.get("GAMESUB_HUD_URL", "http://127.0.0.1:8765").rstrip("/")
 PUSH_INTERVAL = 0.1
 HOLD_SECONDS = 30.0
 POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警频（视为警情结束）
+POLICE_HOLD_SECONDS = 90.0   # 警频字幕在句子间隙最多保持 90 秒
+GAP_HOLD_SECONDS = 3.0       # 明确收到 GAP/格式变化后只保持 3 秒
+POLICE_STATUS_MAX_AGE = 90.0
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
-OVERLAY_VERSION = 9
+PANELS_FILE = "/home/deck/gamesub/panels.json"
+SETTINGS_FILE = "/home/deck/gamesub/settings.json"
+HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
+OVERLAY_VERSION = 13
+
+SETTINGS_DEFAULTS = {
+    "lang": 0,
+    "offset_ms": 0,
+    "npc_mode": "precision",
+    "channels": {"radio": True, "npc": True, "music": True, "police": True},
+    "panels": {"police": True, "music": True},
+    "police_detail": True,
+    "police_stack": True,
+    "support": True,
+}
 
 INSTALL_JS_TEMPLATE = r"""
 (() => {
@@ -35,6 +52,7 @@ INSTALL_JS_TEMPLATE = r"""
   window.__gamesubOverlayInstalled = true;
   window.__gamesubOverlayVersion = V;
   window.__gamesubKey = null;
+  window.__gamesubDepSig = null;
 
   const root = document.createElement('div');
   root.id = '__gamesub_overlay';
@@ -66,13 +84,29 @@ INSTALL_JS_TEMPLATE = r"""
   block.appendChild(line1); block.appendChild(en);
   main.appendChild(block);
 
-  // ---------- 警情卡（左上） ----------
+  // ---------- 左侧：警情卡 + 警频字幕栈 ----------
+  const left = document.createElement('div');
+  left.id = '__gamesub_police_wrap';
+  Object.assign(left.style, {
+    position: 'absolute', left: '2%', top: '9.5%', width: '300px',
+    display: 'flex', flexDirection: 'column', gap: '6px',
+    maxHeight: '80vh', overflow: 'hidden', textAlign: 'left',
+  });
+
+  const toast = document.createElement('div');
+  toast.id = '__gamesub_toast';
+  Object.assign(toast.style, {
+    display: 'none', background: 'rgba(198,40,40,.88)', color: '#fff',
+    padding: '4px 8px', borderRadius: '6px', fontSize: '12px', lineHeight: '1.35',
+    boxShadow: '0 1px 4px rgba(0,0,0,.5)',
+  });
+
   const police = document.createElement('div');
   police.id = '__gamesub_police';
   Object.assign(police.style, {
-    position: 'absolute', left: '2%', top: '9.5%', width: '300px', padding: '10px 12px',
-    background: 'rgba(0,0,0,.42)', border: '2px solid #ff5252', borderRadius: '8px',
-    color: '#eee', fontSize: '13px', lineHeight: '1.4', display: 'none', textAlign: 'left',
+    width: '100%', boxSizing: 'border-box', padding: '10px 12px',
+    background: 'rgba(8,8,8,.92)', border: '2px solid #ff5252', borderRadius: '8px',
+    color: '#eee', fontSize: '13px', lineHeight: '1.4', display: 'none',
   });
   const pHead = document.createElement('div');
   pHead.style.cssText = 'display:flex;justify-content:space-between;align-items:baseline;gap:8px';
@@ -81,11 +115,24 @@ INSTALL_JS_TEMPLATE = r"""
   const pAge = document.createElement('span');
   pAge.style.cssText = 'opacity:.7;font-size:12px;white-space:nowrap';
   pHead.appendChild(pTitle); pHead.appendChild(pAge);
+  const pStatus = document.createElement('div');
+  pStatus.style.cssText = 'margin-top:2px;opacity:.72;font-size:11.5px';
   const pDispatch = document.createElement('div');
   pDispatch.style.cssText = 'margin-top:6px;color:#ffd9d9;font-size:13px';
-  const pDetail = document.createElement('div');
-  pDetail.style.cssText = 'margin-top:4px;opacity:.85;font-size:12px';
-  police.appendChild(pHead); police.appendChild(pDispatch); police.appendChild(pDetail);
+  const pRows = document.createElement('div');
+  pRows.style.cssText = 'margin-top:4px';
+  const pChips = document.createElement('div');
+  pChips.style.cssText = 'margin-top:6px;display:flex;flex-wrap:wrap;gap:4px';
+  police.appendChild(pHead); police.appendChild(pStatus); police.appendChild(pDispatch);
+  police.appendChild(pRows); police.appendChild(pChips);
+
+  const stack = document.createElement('div');
+  stack.id = '__gamesub_police_stack';
+  Object.assign(stack.style, {
+    display: 'none', flexDirection: 'column', gap: '4px',
+  });
+
+  left.appendChild(toast); left.appendChild(police); left.appendChild(stack);
 
   // ---------- 歌词（右侧） ----------
   const music = document.createElement('div');
@@ -107,7 +154,17 @@ INSTALL_JS_TEMPLATE = r"""
   music.appendChild(mTitle); music.appendChild(mArtist);
   music.appendChild(mPrev); music.appendChild(mCur); music.appendChild(mNext);
 
-  root.appendChild(main); root.appendChild(police); root.appendChild(music);
+  // ---------- 资源状态 ----------
+  const resource = document.createElement('div');
+  resource.id = '__gamesub_resource';
+  Object.assign(resource.style, {
+    position: 'absolute', right: '2%', bottom: '2%', display: 'none',
+    padding: '4px 8px', borderRadius: '6px', background: 'rgba(0,0,0,.55)',
+    color: '#ffe082', fontSize: '12px', lineHeight: '1.3', maxWidth: '46vw',
+  });
+
+  root.appendChild(main); root.appendChild(left); root.appendChild(music);
+  root.appendChild(resource);
   (document.body || document.documentElement).appendChild(root);
 
   const fit = () => {
@@ -122,9 +179,26 @@ INSTALL_JS_TEMPLATE = r"""
 
   const POLICE_STATE = {
     lost: '失去目视', visual_lost: '失去目视', visual: '目视中', tracking: '目视中',
-    searching: '搜索中', search: '搜索中', reported: '已接到报案', suspected: '疑似发现',
-    wanted: '通缉中', wanted_lost: '失去目标', unknown: '警情',
+    regained: '恢复目视', searching: '搜索中', search: '搜索中', reported: '已接到报案',
+    suspected: '疑似发现', wanted: '通缉中', wanted_lost: '失去目标', unknown: '警情',
   };
+  const WANTED_STATE = {
+    reported: '已接报', responding: '响应中', pursuit: '追捕中', visual_lost: '失去目视',
+    heat: '通缉中', heat_known: '通缉中', heat_unknown: '通缉中（特征未知）',
+    inactive: '已平息',
+  };
+  const SEARCH_STATE = {
+    active: '搜索中', ordered: '已下令搜索', requested: '请求搜索', standdown: '搜索结束',
+  };
+  const THREAT_STATE = { suspected: '疑似', confirmed: '确认' };
+  const SUSPECT_STATE = { identified: '已确认身份', multiple: '多名嫌疑人', split: '分头逃窜' };
+  const DEPLOY_STAGE = {
+    requested: '已请求', ordered: '已下令', authorized: '已批准', dispatched: '已调派',
+    en_route: '在途', arriving: '即将到场', on_scene: '已到场', expected: '预计到场',
+    withdrawing: '撤离中', withdrawn: '已撤离', unavailable: '不可用',
+    returning: '返航', refueling: '加油', deploying: '部署中', reported: '通报',
+  };
+  const ROLE = { dispatcher: ['调度', '#ffd180'], air_dispatch: ['空中', '#80deea'], officer: ['警员', '#90caf9'] };
   const fmtAge = (sec) => {
     if (sec == null || isNaN(sec)) return '';
     sec = Math.max(0, Math.round(sec));
@@ -132,19 +206,61 @@ INSTALL_JS_TEMPLATE = r"""
     if (sec < 60) return sec + '秒前';
     return Math.round(sec / 60) + '分钟前';
   };
+  const txt = (v) => (v == null ? '' : String(v).trim());
+  const first = (...vals) => {
+    for (const v of vals) { const t = txt(v); if (t) return t; }
+    return '';
+  };
+  const addRow = (label, value) => {
+    if (!value) return;
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:6px;font-size:12px;margin-top:2px;line-height:1.35';
+    const k = document.createElement('span');
+    k.textContent = label;
+    k.style.cssText = 'opacity:.6;flex:0 0 3.6em;white-space:nowrap';
+    const v = document.createElement('span');
+    v.textContent = value;
+    v.style.cssText = 'flex:1;min-width:0;word-break:break-word';
+    row.appendChild(k); row.appendChild(v);
+    pRows.appendChild(row);
+  };
+
+  let toastTimer = null;
+  const showToast = (text) => {
+    toast.textContent = text;
+    toast.style.display = 'block';
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 2500);
+  };
 
   window.__gamesubRender = (s) => {
     s = s || {};
-    const primary = s.translated_text || s.source_text || '';
-    const secondary = (s.translated_text && s.translated_text !== s.source_text) ? (s.source_text || '') : '';
-    const label = primary ? (s.source_kind === 'radio' ? (s.radio_label || '电台: ')
-      : s.source_kind === 'podcast' ? (s.podcast_label || '播客: ') : '') : '';
+    const lang = Number(s.lang || 0);
+    const tr = txt(s.translated_text), src = txt(s.source_text);
+    const hasBoth = tr && src && tr !== src;
+    let primary, secondary;
+    if (lang === 1) { primary = src || tr; secondary = ''; }
+    else if (lang === 2) { primary = tr || src; secondary = hasBoth ? src : ''; }
+    else { primary = tr || src; secondary = ''; }
+    const kind = s.source_kind || '';
+    const label = primary ? (
+      kind === 'radio' ? (s.radio_label || '电台: ')
+      : kind === 'podcast' ? (s.podcast_label || '播客: ')
+      : kind === 'npc' ? '路人：'
+      : kind === 'police' ? '警频：' : '') : '';
     const p = s.police || null;
     const m = s.music || null;
+    const lines = Array.isArray(s.policeStack) ? s.policeStack : [];
+    const res = s.resource || null;
+    const resMsg = res && (res.issues || []).length
+      ? '字幕资源异常：' + txt((res.issues[0] || {}).message || (res.issues[0] || {}).channel || '未知')
+      : res && res.loading ? '字幕资源加载中…'
+      : res && res.loaded === false ? '字幕资源未加载' : '';
     const mCurText = m && (m.cues || []).length ? String(m.current_index) + '|' + (m.cues[0].translation || '') : '';
-    const key = JSON.stringify([s.caption_size, s.caption_position, primary, secondary, label,
-      p ? [p.visual && p.visual.state, p.wantedStyle && p.wantedStyle.state, p.lastReport && (p.lastReport.meaning_zh || p.lastReport.utterance_en), Math.round(s.police_age || 0) / 5] : null,
-      m ? [m.title, m.current_index, mCurText] : null]);
+    const key = JSON.stringify([s.caption_size, s.caption_position, lang, primary, secondary, label,
+      p ? [p, s.police_detail, s.support] : null,
+      lines.map((x) => [x.zh, x.en, x.role]),
+      m ? [m.title, m.current_index, mCurText] : null, resMsg]);
     if (key === window.__gamesubKey) return;
     window.__gamesubKey = key;
 
@@ -155,23 +271,130 @@ INSTALL_JS_TEMPLATE = r"""
     else if (pos === 2) { main.style.top = '46.8%'; main.style.bottom = '25.2%'; main.style.justifyContent = 'flex-end'; }
     else { main.style.top = ''; main.style.bottom = '5%'; main.style.justifyContent = 'flex-end'; }
     zh.textContent = primary; en.textContent = secondary; prefix.textContent = label;
+    prefix.style.color = kind === 'npc' ? '#aed581' : kind === 'police' ? '#ff8a80' : '#f38dbd';
     fit();
 
     // 警情卡
     if (p) {
-      const v = p.visual || {}, w = p.wantedStyle || {};
-      const raw = v.state || w.state || '';
-      pTitle.textContent = POLICE_STATE[raw] || raw || '警情';
+      const v = p.visual || {}, w = p.wantedStyle || {}, wp = p.wantedPhase || {}, se = p.search || {};
+      const raw = v.state || w.state || wp.state || '';
+      pTitle.textContent = POLICE_STATE[raw] || WANTED_STATE[raw] || SEARCH_STATE[se.state] || raw || '警情';
       pAge.textContent = fmtAge(s.police_age);
+      const extra = [];
+      if (v.state && (w.state || wp.state)) extra.push(WANTED_STATE[w.state] || WANTED_STATE[wp.state] || '');
+      if (se.state) extra.push(SEARCH_STATE[se.state] || '');
+      if (w.traitsKnown === false) extra.push('特征未知');
+      pStatus.textContent = extra.filter(Boolean).join(' · ');
+      pStatus.style.display = pStatus.textContent ? 'block' : 'none';
+
       const rep = p.lastReport || {};
-      pDispatch.textContent = rep.meaning_zh || rep.utterance_en || '';
-      pDetail.textContent = (p.mobility && p.mobility.description) || '';
+      pDispatch.textContent = first(rep.meaning_zh, rep.utterance_en);
+      pDispatch.style.display = pDispatch.textContent ? 'block' : 'none';
+
+      pRows.innerHTML = '';
+      if (s.police_detail !== false) {
+        const mob = p.mobility || {};
+        addRow('载具', first(mob.description, [mob.colorLabel, mob.vehicleClass, mob.model].filter(Boolean).join(' ')));
+        addRow('位置', (p.location || {}).place);
+        const looks = [];
+        if ((p.appearance || {}).description) looks.push(p.appearance.description);
+        for (const person of p.appearances || []) {
+          if (person && person.description) {
+            const tag = person.subjectId === 'suspect_b' ? 'B：' : person.subjectId === 'suspect_a' ? 'A：' : '';
+            looks.push(tag + person.description);
+          }
+        }
+        addRow('外观', looks.join('；'));
+        const clothes = [];
+        for (const person of p.clothing || []) {
+          const parts = [];
+          for (const part of Object.values(person.parts || {})) {
+            const t = first(part.description, part.type);
+            if (t) parts.push(t);
+          }
+          if (parts.length) {
+            const tag = person.subjectId === 'suspect_b' ? 'B：' : person.subjectId === 'suspect_a' ? 'A：' : '';
+            clothes.push(tag + parts.join('，'));
+          }
+        }
+        addRow('衣着', clothes.join('；'));
+        const threat = p.threat || {};
+        addRow('威胁', first(threat.description, threat.label, threat.level,
+          THREAT_STATE[threat.certainty] || ''));
+        const sus = p.suspects || {};
+        if (sus.state) addRow('嫌疑', (SUSPECT_STATE[sus.state] || sus.state) + (sus.count ? '（' + sus.count + '）' : ''));
+        const major = p.majorEvent || {};
+        addRow('重点', first(major.label, major.description));
+      }
+      pRows.style.display = pRows.childElementCount ? 'block' : 'none';
+
+      // 支援/路障 chips（独立短时显示；新单位 2.5 秒提示）
+      pChips.innerHTML = '';
+      const chips = [];
+      if (s.support !== false) {
+        for (const dep of p.deployments || []) {
+          const stage = DEPLOY_STAGE[dep.stage] || txt(dep.stage);
+          const text = first(dep.label, dep.unit, '单位');
+          const key = text + '|' + stage + '|' + txt(dep.updatedAt);
+          chips.push({ key, text, stage });
+        }
+        const notice = p.deploymentNotice;
+        if (notice && !chips.some((c) => c.text === first(notice.label, notice.unit, '单位'))) {
+          chips.push({ key: 'notice|' + first(notice.label, notice.unit, '单位'),
+                       text: first(notice.label, notice.unit, '单位'), stage: DEPLOY_STAGE[notice.stage] || '' });
+        }
+      }
+      for (const chip of chips) {
+        const el = document.createElement('span');
+        el.textContent = chip.text + (chip.stage ? ' · ' + chip.stage : '');
+        el.style.cssText = 'font-size:11.5px;padding:2px 6px;border-radius:4px;' +
+          'background:rgba(198,40,40,.30);border:1px solid rgba(255,138,128,.65);white-space:nowrap';
+        pChips.appendChild(el);
+      }
+      pChips.style.display = chips.length ? 'flex' : 'none';
+      const depSig = chips.map((c) => c.key).join('|');
+      if (window.__gamesubDepSig !== null && depSig !== window.__gamesubDepSig && chips.length) {
+        const fresh = chips.find((c) => window.__gamesubDepSig.indexOf(c.key) < 0);
+        if (fresh) showToast('支援：' + fresh.text + (fresh.stage ? ' ' + fresh.stage : ''));
+      }
+      window.__gamesubDepSig = depSig;
+
       police.style.display = 'block';
       const lost = String(raw).indexOf('lost') >= 0;
-      police.style.borderColor = lost ? '#ff5252' : '#c9c9c9';
-      police.style.borderStyle = lost ? 'solid' : 'dashed';
+      const searching = se.state === 'active' || se.state === 'ordered' || raw === 'searching';
+      police.style.borderColor = lost ? '#ff5252' : searching ? '#ffb74d' : '#c9c9c9';
+      police.style.borderStyle = lost ? 'solid' : searching ? 'solid' : 'dashed';
     } else {
       police.style.display = 'none';
+      window.__gamesubDepSig = null;
+    }
+
+    // 警频字幕栈（最多 3 路，各自到期由 Python 侧维护）
+    stack.innerHTML = '';
+    if (s.police_stack !== false && lines.length) {
+      for (const item of lines) {
+        const plate = document.createElement('div');
+        plate.style.cssText = 'background:rgba(8,8,8,.90);border-left:3px solid #ff8a80;' +
+          'border-radius:4px;padding:4px 8px;color:#fff;font-size:12.5px;line-height:1.35;' +
+          'text-shadow:0 1px 2px rgba(0,0,0,.8)';
+        const role = ROLE[item.role] || ['警频', '#ff8a80'];
+        const head = document.createElement('div');
+        head.style.cssText = 'font-size:10.5px;opacity:.9;color:' + role[1] + ';margin-bottom:1px';
+        head.textContent = role[0];
+        const body = document.createElement('div');
+        body.textContent = txt(item.zh) || txt(item.en);
+        plate.appendChild(head); plate.appendChild(body);
+        if (item.zh && item.en && item.en !== item.zh) {
+          const sub = document.createElement('div');
+          sub.style.cssText = 'font-size:11px;opacity:.65;margin-top:1px';
+          sub.textContent = item.en;
+          plate.appendChild(sub);
+        }
+        stack.appendChild(plate);
+      }
+      stack.style.display = 'flex';
+    } else {
+      stack.style.display = 'none';
     }
 
     // 歌词
@@ -183,15 +406,24 @@ INSTALL_JS_TEMPLATE = r"""
         cur = cues.findIndex((c) => psec >= (c.start_seconds || 0) && psec < (c.end_seconds || 1e9));
         if (cur < 0) cur = 0;
       }
-      const txt = (c) => c ? String(c.translation || c.original || '').trim() : '';
+      const cueText = (c) => c ? txt(c.translation || c.original) : '';
       mTitle.textContent = m.title || '';
       mArtist.textContent = m.artist || '';
-      mPrev.textContent = txt(cues[cur - 1]);
-      mCur.textContent = m.instrumental ? '纯音乐' : txt(cues[cur]);
-      mNext.textContent = txt(cues[cur + 1]);
+      mPrev.textContent = cueText(cues[cur - 1]);
+      mCur.textContent = m.instrumental ? '纯音乐' : cueText(cues[cur]);
+      mNext.textContent = cueText(cues[cur + 1]);
       music.style.display = 'block';
     } else {
       music.style.display = 'none';
+    }
+
+    // 资源状态
+    if (resMsg) {
+      resource.textContent = resMsg;
+      resource.style.display = 'block';
+      resource.style.color = res && (res.issues || []).length ? '#ff8a80' : '#ffe082';
+    } else {
+      resource.style.display = 'none';
     }
   };
   new ResizeObserver(fit).observe(main);
@@ -203,7 +435,8 @@ INSTALL_JS = INSTALL_JS_TEMPLATE.replace("__V__", str(OVERLAY_VERSION))
 
 REMOVE_JS = ("(()=>{const e=document.getElementById('__gamesub_overlay');"
              "if(e)e.remove();window.__gamesubOverlayInstalled=false;"
-             "window.__gamesubRender=null;window.__gamesubKey=null;return 'removed'})()")
+             "window.__gamesubRender=null;window.__gamesubKey=null;"
+             "window.__gamesubDepSig=null;return 'removed'})()")
 
 
 def pick_page(port=PORT):
@@ -328,25 +561,117 @@ def remove():
     c.close()
 
 
-HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
-PANELS_FILE = "/home/deck/gamesub/panels.json"
-
-
-def read_panels():
-    try:
-        with open(PANELS_FILE, encoding="utf-8") as f:
-            d = json.load(f)
-        return bool(d.get("police", True)), bool(d.get("music", True))
-    except (OSError, ValueError):
-        return True, True
-
-
 def read_hud_state():
     try:
         with open(HUD_STATE_FILE, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
+
+
+def read_settings():
+    d = {}
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError, TypeError):
+        d = {}
+    if "panels" not in d:
+        try:
+            with open(PANELS_FILE, encoding="utf-8") as f:
+                d["panels"] = json.load(f)
+        except (OSError, ValueError, TypeError):
+            pass
+    out = dict(SETTINGS_DEFAULTS)
+    out.update({k: v for k, v in d.items() if k in SETTINGS_DEFAULTS})
+    for key in ("channels", "panels"):
+        merged = dict(SETTINGS_DEFAULTS[key])
+        if isinstance(d.get(key), dict):
+            merged.update({k: bool(v) for k, v in d[key].items() if k in merged})
+        out[key] = merged
+    try:
+        out["lang"] = int(out.get("lang", 0)) % 3
+    except (TypeError, ValueError):
+        out["lang"] = 0
+    try:
+        out["offset_ms"] = max(-5000, min(5000, int(out.get("offset_ms", 0))))
+    except (TypeError, ValueError):
+        out["offset_ms"] = 0
+    if out.get("npc_mode") not in ("precision", "completion"):
+        out["npc_mode"] = "precision"
+    return out
+
+
+def read_caption():
+    try:
+        with open(CAPTION_FILE, encoding="utf-8") as f:
+            cap = json.load(f)
+        return int(cap.get("size", 1)), int(cap.get("position", 1))
+    except (OSError, ValueError, TypeError):
+        return 1, 1
+
+
+def _kind(value):
+    s = str(value or "").lower()
+    if s.startswith("police"):
+        return "police"
+    if s.startswith("radio") or s.startswith("podcast"):
+        return "radio"
+    if s.startswith("npc"):
+        return "npc"
+    if s.startswith("music"):
+        return "music"
+    return ""
+
+
+def _clear_caption(state):
+    out = dict(state)
+    out["translated_text"] = ""
+    out["source_text"] = ""
+    out["source_kind"] = ""
+    out["channels"] = []
+    return out
+
+
+def filter_caption(state, channels_cfg, music_active, radio_recent):
+    """按频道开关过滤字幕；电台/音乐在场时路人让位。"""
+    channels = state.get("channels") or []
+    if channels:
+        kept = []
+        for ch in channels:
+            if not isinstance(ch, dict):
+                continue
+            kind = _kind(ch.get("channel")) or _kind(ch.get("source_kind"))
+            if kind and not channels_cfg.get(kind, True):
+                continue
+            kept.append((ch, kind))
+        if not kept:
+            return _clear_caption(state), set()
+        kinds = {k for _, k in kept if k}
+        if "npc" in kinds and ("radio" in kinds or "music" in kinds):
+            kept = [(ch, k) for ch, k in kept if k != "npc"]
+            kinds.discard("npc")
+        if kinds == {"npc"} and (music_active or radio_recent):
+            return _clear_caption(state), set()
+        if not kept:
+            return _clear_caption(state), set()
+        zh = "\n".join(t for ch, _ in kept
+                       for t in [str(ch.get("translated_text") or ch.get("translation") or "").strip()] if t)
+        src = "\n".join(t for ch, _ in kept
+                        for t in [str(ch.get("source_text") or ch.get("source") or "").strip()] if t)
+        out = dict(state)
+        out["translated_text"] = zh
+        out["source_text"] = src
+        out["source_kind"] = next(iter(kinds)) if len(kinds) == 1 else ("mixed" if kinds else "")
+        out["channels"] = [ch for ch, _ in kept]
+        return out, kinds
+
+    kind = _kind(state.get("source_kind"))
+    if kind and not channels_cfg.get(kind, True):
+        return _clear_caption(state), set()
+    if kind == "npc" and (music_active or radio_recent):
+        return _clear_caption(state), set()
+    return state, ({kind} if kind else set())
 
 
 def _police_only(state):
@@ -379,6 +704,7 @@ def _police_only(state):
     out["translated_text"] = "\n".join(trans)
     out["source_text"] = "\n".join(src)
     out["source_kind"] = "police"
+    out["channels"] = police
     return out
 
 
@@ -390,6 +716,11 @@ def push_loop():
     last_text_at = 0.0
     police_payload = None
     police_until = 0.0
+    last_clear_at = 0.0
+    gap_since = 0.0
+    last_radio_at = 0.0
+    last_offset = None
+    last_npc_mode = None
     while True:
         try:
             if cdp is None:
@@ -407,53 +738,126 @@ def push_loop():
                 last_payload = None
                 cdp.evaluate(INSTALL_JS)
 
-            state = read_state()
-            # 插件选择的字号/位置
-            try:
-                with open(CAPTION_FILE, encoding="utf-8") as f:
-                    cap = json.load(f)
-                state["caption_size"] = int(cap.get("size", state.get("caption_size", 1)))
-                state["caption_position"] = int(cap.get("position", state.get("caption_position", 1)))
-            except (OSError, ValueError, TypeError):
-                pass
-            # 警频优先：警频出现后一直显示，直到 60 秒没有新警频才让位
+            settings = read_settings()
+            chans = settings["channels"]
             now = time.monotonic()
-            police_state = _police_only(state)
-            has_text = bool(state.get("translated_text") or state.get("source_text"))
-            if police_state is not None:
-                state = police_state
-                police_payload = dict(state)
-                police_until = now + POLICE_SILENCE_SECONDS
-            elif police_payload is not None and now < police_until and has_text:
-                keep = dict(police_payload)
-                keep["caption_size"] = state.get("caption_size", keep.get("caption_size", 1))
-                keep["caption_position"] = state.get("caption_position", keep.get("caption_position", 1))
-                state = keep
+            # 时间微调 / NPC 模式变化会让 worker 清空当前句，HUD 不能继续 hold 旧句
+            if last_offset is None:
+                last_offset, last_npc_mode = settings["offset_ms"], settings["npc_mode"]
+            elif (settings["offset_ms"] != last_offset
+                  or settings["npc_mode"] != last_npc_mode):
+                last_offset, last_npc_mode = settings["offset_ms"], settings["npc_mode"]
+                last_payload = None
+                last_text_at = 0.0
 
-            # 句子间隙保持上一条，避免闪烁
+            state = read_state()
+            size, pos = read_caption()
+            state["caption_size"] = size
+            state["caption_position"] = pos
+            state["lang"] = settings["lang"]
+            state["police_detail"] = settings["police_detail"]
+            state["police_stack"] = settings["police_stack"]
+            state["support"] = settings["support"]
+
+            hs = read_hud_state()
+            # 事件驱动清除：RESET/QUIT/EOF 立即丢弃保持；GAP/格式变化只保留 3 秒
+            clear_at = float(hs.get("clear_at") or 0)
+            reason = str(hs.get("clear_reason") or "")
+            if clear_at > last_clear_at:
+                last_clear_at = clear_at
+                if reason in ("reset", "quit", "eof"):
+                    last_payload = None
+                    police_payload = None
+                    police_until = 0.0
+                    last_text_at = 0.0
+                    gap_since = 0.0
+                elif reason in ("gap", "stale_pcm", "audio_format"):
+                    gap_since = now
+
+            # 音乐面板（也用于判断路人是否让位）
+            music = hs.get("music") if (chans["music"] and settings["panels"]["music"]) else None
+            if music is not None and time.time() - float(hs.get("music_at") or 0) > 20:
+                music = None
+            if music is not None:
+                state["music"] = music
+
+            # 频道开关 + 路人让位
+            radio_recent = bool(last_radio_at and now - last_radio_at < 20)
+            state, kinds = filter_caption(state, chans, music is not None, radio_recent)
+            has_text = bool(state.get("translated_text") or state.get("source_text"))
+            if has_text and "radio" in kinds:
+                last_radio_at = now
+
+            # 警频优先：警频出现后一直显示，直到 60 秒没有新警频才让位
+            if chans["police"]:
+                police_state = _police_only(state)
+                if police_state is not None:
+                    state = police_state
+                    police_payload = dict(state)
+                    police_until = now + POLICE_SILENCE_SECONDS
+                elif police_payload is not None and now < police_until and has_text:
+                    keep = dict(police_payload)
+                    keep["caption_size"] = state.get("caption_size", keep.get("caption_size", 1))
+                    keep["caption_position"] = state.get("caption_position", keep.get("caption_position", 1))
+                    keep["lang"] = settings["lang"]
+                    state = keep
+            else:
+                police_payload = None
+                police_until = 0.0
+
+            # 句子间隙保持上一条，避免闪烁；RESET/GAP 由上面的 clear 事件精确截断
             if state.get("translated_text") or state.get("source_text"):
                 last_payload = dict(state)
-                last_text_at = time.monotonic()
-            elif last_payload is not None and time.monotonic() - last_text_at < HOLD_SECONDS:
-                hold = dict(last_payload)
-                hold["caption_size"] = state.get("caption_size", hold.get("caption_size", 1))
-                hold["caption_position"] = state.get("caption_position", hold.get("caption_position", 1))
-                state = hold
+                last_text_at = now
+                gap_since = 0.0
+            elif last_payload is not None:
+                # 保持中的那条如果已被用户关掉频道，或路人该让位，就立即丢弃
+                lp_kind = _kind(last_payload.get("source_kind"))
+                if lp_kind and not chans.get(lp_kind, True):
+                    last_payload = None
+                elif lp_kind == "npc" and (music is not None or radio_recent):
+                    last_payload = None
+            if not (state.get("translated_text") or state.get("source_text")) and last_payload is not None:
+                limit = POLICE_HOLD_SECONDS if last_payload.get("source_kind") == "police" else HOLD_SECONDS
+                if gap_since and last_payload.get("source_kind") != "police":
+                    limit = min(limit, GAP_HOLD_SECONDS)
+                if now - last_text_at < limit:
+                    hold = dict(last_payload)
+                    hold["caption_size"] = state.get("caption_size", hold.get("caption_size", 1))
+                    hold["caption_position"] = state.get("caption_position", hold.get("caption_position", 1))
+                    hold["lang"] = settings["lang"]
+                    state = hold
 
-            # 结构化面板数据（警情卡 / 歌词）
-            show_police, show_music = read_panels()
-            hs = read_hud_state()
-            police = hs.get("police") if show_police else None
+            # 警情卡
+            police = hs.get("police") if (chans["police"] and settings["panels"]["police"]) else None
             if police is not None:
                 age = time.time() - float(hs.get("police_at") or 0)
-                if age > 90:
+                if age > POLICE_STATUS_MAX_AGE:
                     police = None
                 else:
                     state["police"] = police
                     state["police_age"] = max(0.0, time.time() - float(hs.get("police_changed_at") or 0))
-            music = hs.get("music") if show_music else None
-            if music is not None and time.time() - float(hs.get("music_at") or 0) < 20:
-                state["music"] = music
+
+            # 警频三路字幕栈（event_tap 已按各自阅读时长维护）
+            if chans["police"] and settings["police_stack"]:
+                lines = hs.get("police_lines") or []
+                now_wall = time.time()
+                stack = []
+                for item in lines[:3]:
+                    if not isinstance(item, dict):
+                        continue
+                    ttl = float(item.get("until") or 0) - now_wall
+                    if ttl <= 0:
+                        continue
+                    stack.append({"zh": item.get("zh") or "", "en": item.get("en") or "",
+                                  "role": item.get("role") or "", "ttl": round(ttl, 1)})
+                if stack:
+                    state["policeStack"] = stack
+
+            # 资源状态
+            res = hs.get("resource")
+            if isinstance(res, dict):
+                state["resource"] = res
 
             payload = json.dumps(state, ensure_ascii=False)
             # None = 超时/连接异常，交给外层重连；False = 元素缺失，重装

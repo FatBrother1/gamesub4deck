@@ -3,6 +3,7 @@ import {
   PanelSection,
   PanelSectionRow,
   ButtonItem,
+  ToggleField,
   staticClasses,
 } from "@decky/ui";
 import { callable } from "@decky/api";
@@ -22,12 +23,38 @@ type Status = {
   inject: boolean;
 };
 
+type Channels = { radio: boolean; npc: boolean; music: boolean; police: boolean };
+type Panels = { police: boolean; music: boolean };
+type Settings = {
+  lang: number;
+  offset_ms: number;
+  npc_mode: "precision" | "completion" | string;
+  channels: Channels;
+  panels: Panels;
+  police_detail: boolean;
+  police_stack: boolean;
+  support: boolean;
+};
+
+const DEFAULTS: Settings = {
+  lang: 0,
+  offset_ms: 0,
+  npc_mode: "precision",
+  channels: { radio: true, npc: true, music: true, police: true },
+  panels: { police: true, music: true },
+  police_detail: true,
+  police_stack: true,
+  support: true,
+};
+
 const getStatus = callable<[], Status>("status");
 const doStart = callable<[], { ok: boolean; msg: string }>("start");
 const doStop = callable<[], { ok: boolean; msg: string }>("stop");
 const doRestart = callable<[], { ok: boolean; msg: string }>("restart");
 const setCaption = callable<[number, number], { ok: boolean; msg?: string }>("set_caption");
 const getCaption = callable<[], { size: number; position: number }>("get_caption");
+const getSettings = callable<[], Settings>("get_settings");
+const updateSettings = callable<[Partial<Settings>], { ok: boolean; msg?: string; settings?: Settings }>("update_settings");
 
 function Row({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
@@ -45,6 +72,7 @@ function Content() {
   const [msg, setMsg] = useState("");
   const [size, setSize] = useState(1);
   const [pos, setPos] = useState(1);
+  const [cfg, setCfg] = useState<Settings>(DEFAULTS);
 
   const refresh = async () => {
     try {
@@ -56,6 +84,16 @@ function Content() {
 
   useEffect(() => {
     refresh();
+    getSettings().then((r) => {
+      if (r) {
+        setCfg({
+          ...DEFAULTS,
+          ...r,
+          channels: { ...DEFAULTS.channels, ...(r.channels ?? {}) },
+          panels: { ...DEFAULTS.panels, ...(r.panels ?? {}) },
+        });
+      }
+    }).catch(() => {});
     getCaption().then((r) => {
       if (r) { setSize(r.size ?? 1); setPos(r.position ?? 1); }
     }).catch(() => {});
@@ -63,6 +101,25 @@ function Content() {
     return () => clearInterval(t);
   }, []);
 
+  const patch = async (p: Partial<Settings>) => {
+    setCfg((c) => ({
+      ...c,
+      ...p,
+      channels: { ...c.channels, ...(p.channels ?? {}) },
+      panels: { ...c.panels, ...(p.panels ?? {}) },
+    }));
+    const r = await updateSettings(p);
+    if (r?.ok && r.settings) {
+      setCfg({
+        ...DEFAULTS,
+        ...r.settings,
+        channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
+        panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
+      });
+    } else if (!r?.ok) {
+      setMsg(r?.msg ?? "设置保存失败");
+    }
+  };
 
   const onStart = async () => {
     const r = await doStart();
@@ -79,6 +136,9 @@ function Content() {
     setMsg(r?.msg ?? "");
     refresh();
   };
+
+  const offset = cfg.offset_ms || 0;
+  const offsetText = offset === 0 ? "0" : (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s";
 
   return (
     <>
@@ -109,6 +169,130 @@ function Content() {
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={onRestart}>重启</ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="频道字幕">
+        <PanelSectionRow>
+          <ToggleField
+            label="电台 / 播客"
+            checked={cfg.channels.radio}
+            onChange={(v: boolean) => patch({ channels: { ...cfg.channels, radio: v } })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="路人 NPC"
+            description="电台或音乐在场时自动让位"
+            checked={cfg.channels.npc}
+            onChange={(v: boolean) => patch({ channels: { ...cfg.channels, npc: v } })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="音乐歌词"
+            checked={cfg.channels.music}
+            onChange={(v: boolean) => patch({ channels: { ...cfg.channels, music: v } })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="警用电台"
+            checked={cfg.channels.police}
+            onChange={(v: boolean) => patch({ channels: { ...cfg.channels, police: v } })}
+          />
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="字幕语言与时间">
+        <PanelSectionRow>
+          <Row label="语言" value={["中文优先", "仅原文", "双语"][cfg.lang] ?? "中文优先"} />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => patch({ lang: (cfg.lang + 1) % 3 })}
+          >
+            切换语言模式
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Row label="时间微调" value={offsetText} color={offset === 0 ? "#dcdedf" : "#81d4fa"} />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => patch({ offset_ms: Math.min(5000, offset + 100) })}
+          >
+            提前 0.1 秒
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => patch({ offset_ms: Math.max(-5000, offset - 100) })}
+          >
+            延后 0.1 秒
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={() => patch({ offset_ms: 0 })}>
+            复位时间微调
+          </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Row label="NPC 模式" value={cfg.npc_mode === "completion" ? "补全模式" : "精确匹配"} />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => patch({ npc_mode: cfg.npc_mode === "completion" ? "precision" : "completion" })}
+          >
+            切换 NPC 模式
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="警情显示">
+        <PanelSectionRow>
+          <ToggleField
+            label="详细信息"
+            description="载具、位置、外观、衣着、威胁、嫌疑"
+            checked={cfg.police_detail}
+            onChange={(v: boolean) => patch({ police_detail: v })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="支援 / 路障"
+            description="调派、到场、路障等动态标识"
+            checked={cfg.support}
+            onChange={(v: boolean) => patch({ support: v })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="警频三路字幕栈"
+            description="同时显示最近 3 条警频，各自到期"
+            checked={cfg.police_stack}
+            onChange={(v: boolean) => patch({ police_stack: v })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="警情卡（左上）"
+            description="状态、事实年龄、调度播报"
+            checked={cfg.panels.police}
+            onChange={(v: boolean) => patch({ panels: { ...cfg.panels, police: v } })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="滚动歌词（右侧）"
+            description="歌名/歌手 + 上/中/下三行歌词"
+            checked={cfg.panels.music}
+            onChange={(v: boolean) => patch({ panels: { ...cfg.panels, music: v } })}
+          />
         </PanelSectionRow>
       </PanelSection>
 

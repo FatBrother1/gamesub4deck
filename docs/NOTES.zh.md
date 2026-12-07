@@ -112,3 +112,40 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
 - `app://` 页面 fetch `http://127.0.0.1:8765` 会被 CSP 拦，所以用 CDP push 而不是页面轮询。
 - 插件目录属主偶尔变 root（`sudo` 操作后），`chown -R deck:deck` 才能写。
 - 警察资源首次使用要跑 `python -m gamesub.prepare_resources .`（zstandard + numba，数分钟）。
+
+## 12 项 HUD 功能（2026-12-07，v0.5.0）
+
+设置统一落在 `/home/deck/gamesub/settings.json`（QAM「频道字幕 / 字幕语言与时间 / 警情显示」）：
+
+```json
+{"lang":0,"offset_ms":0,"npc_mode":"precision",
+ "channels":{"radio":true,"npc":true,"music":true,"police":true},
+ "panels":{"police":true,"music":true},
+ "police_detail":true,"police_stack":true,"support":true}
+```
+
+- **警情状态条**：目视/通缉/搜索状态合并显示；失视红色实线、搜索橙色实线、其余灰色虚线；
+  事实年龄用 `police_changed_at`。`wantedStyle.heat_unknown` 显示“通缉中（特征未知）”。
+- **详情卡**：载具、最后位置、外观（A/B）、衣着（按 parts 的 description/type）、威胁、嫌疑、
+  重点事件；`police_detail` 关闭时只留状态与调度播报。
+- **支援/路障**：`deployments` 渲染成 chips（label/unit + 中文阶段），新单位出现时左上角
+  红色 toast 2.5 秒；`support` 关闭时全部隐藏。
+- **警频三路字幕栈**：`event_tap.py` 从 caption 事件的 `channels` 里只取 police 通道，
+  按 `presentation_id` 去重，每条按“4~60 秒阅读时长”独立到期，最多保留 3 条；
+  身份徽标 dispatcher=调度 / air_dispatch=空中 / officer=警员。
+- **频道分层**：`filter_caption()` 按 channels 的 channel/source_kind 过滤；同一快照里
+  radio/music 与 npc 同时存在时丢弃 npc；只有 npc 且 20 秒内有电台、或音乐面板正在显示时，
+  整条让位。npc 字幕前缀“路人：”。
+- **事件驱动清除**：`hud_state.clear_reason/clear_at` 为 reset/quit/eof 时立即丢 hold；
+  gap/stale_pcm/audio_format 只保持 3 秒；lost（识别句子间隙）仍保持 30 秒防闪烁；
+  警频字幕仍保持 90 秒。时间微调/NPC 模式变化时 worker 会清屏，HUD 同时丢弃旧 hold。
+- **语言模式**：`lang` 0 中文优先（只中文，缺失时原文）/ 1 仅原文 / 2 双语。
+- **时间微调**：feeder 每秒读 settings.json，变化时中途重发 CONFIG（offset ±5000ms）。
+- **NPC 模式**：同一 CONFIG 携带 `npc_mode` + 递增 `npc_mode_revision`。
+- **分频道开关**：radio/npc/music/police 即时生效；music 关闭同时隐藏歌词面板，
+  police 关闭同时隐藏警情卡与字幕栈。
+- **资源状态**：event_tap 收集 resource_status/resource_error/error；加载中显示黄色
+  “字幕资源加载中…”，有 issue 显示红色“字幕资源异常：…”，正常时隐藏。
+
+注意：overlay 样式或结构改动必须同步 +1 `OVERLAY_VERSION`（当前 13），否则页面里旧代码
+不会更新（`INSTALL_JS` 命中版本号直接返回 already）。

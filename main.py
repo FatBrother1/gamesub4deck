@@ -404,21 +404,70 @@ class Plugin:
         except OSError as exc:
             return {"ok": False, "msg": str(exc)}
 
-    async def get_panels(self):
+    async def get_settings(self):
+        defaults = {
+            "lang": 0,                 # 0 中文优先 / 1 仅原文 / 2 双语
+            "offset_ms": 0,            # -5000..5000
+            "npc_mode": "precision",   # precision / completion
+            "channels": {"radio": True, "npc": True, "music": True, "police": True},
+            "panels": {"police": True, "music": True},
+            "police_detail": True,
+            "police_stack": True,
+            "support": True,
+        }
         try:
-            with open(os.path.join(GS, "panels.json"), encoding="utf-8") as f:
+            with open(os.path.join(GS, "settings.json"), encoding="utf-8") as f:
                 d = json.load(f)
         except (OSError, ValueError):
             d = {}
-        return {"police": bool(d.get("police", True)), "music": bool(d.get("music", True))}
+        out = dict(defaults)
+        out.update({k: v for k, v in d.items() if k in defaults})
+        for key in ("channels", "panels"):
+            merged = dict(defaults[key])
+            if isinstance(d.get(key), dict):
+                merged.update({k: bool(v) for k, v in d[key].items() if k in merged})
+            out[key] = merged
+        out["lang"] = int(out.get("lang", 0)) % 3
+        out["offset_ms"] = max(-5000, min(5000, int(out.get("offset_ms", 0))))
+        if out.get("npc_mode") not in ("precision", "completion"):
+            out["npc_mode"] = "precision"
+        return out
 
-    async def set_panels(self, police: bool = True, music: bool = True):
+    async def update_settings(self, patch=None):
+        if not isinstance(patch, dict):
+            return {"ok": False, "msg": "patch must be an object"}
+        return await self.set_settings(**patch)
+
+    async def set_settings(self, **kw):
+        cur = await self.get_settings()
+        for k, v in kw.items():
+            if k in ("channels", "panels") and isinstance(v, dict):
+                cur[k].update({kk: bool(vv) for kk, vv in v.items() if kk in cur[k]})
+            elif k in cur:
+                cur[k] = v
+        cur["lang"] = int(cur.get("lang", 0)) % 3
+        cur["offset_ms"] = max(-5000, min(5000, int(cur.get("offset_ms", 0))))
+        if cur.get("npc_mode") not in ("precision", "completion"):
+            cur["npc_mode"] = "precision"
         try:
-            with open(os.path.join(GS, "panels.json"), "w", encoding="utf-8") as f:
-                json.dump({"police": bool(police), "music": bool(music)}, f)
-            return {"ok": True}
+            with open(os.path.join(GS, "settings.json"), "w", encoding="utf-8") as f:
+                json.dump(cur, f, ensure_ascii=False)
+            return {"ok": True, "settings": cur}
         except OSError as exc:
             return {"ok": False, "msg": str(exc)}
+
+    async def get_panels(self):
+        return (await self.get_settings())["panels"]
+
+    async def set_panels(self, police: bool = True, music: bool = True):
+        r = await self.set_settings(panels={"police": bool(police), "music": bool(music)})
+        if r.get("ok"):
+            try:
+                with open(os.path.join(GS, "panels.json"), "w", encoding="utf-8") as f:
+                    json.dump({"police": bool(police), "music": bool(music)}, f)
+            except OSError:
+                pass
+        return r
 
     async def get_caption(self):
         try:
