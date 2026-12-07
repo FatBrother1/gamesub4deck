@@ -86,6 +86,8 @@ const DEFAULTS = {
     police_detail: true,
     police_stack: true,
     support: true,
+    top_caption: true,
+    top_npc: false,
 };
 const getStatus = callable("status");
 const doStart = callable("start");
@@ -142,38 +144,60 @@ function Content() {
             channels: { ...c.channels, ...(p.channels ?? {}) },
             panels: { ...c.panels, ...(p.panels ?? {}) },
         }));
-        const r = await updateSettings(p);
-        if (r?.ok && r.settings) {
-            setCfg({
-                ...DEFAULTS,
-                ...r.settings,
-                channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
-                panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
-            });
+        try {
+            const r = await updateSettings(p);
+            if (r?.ok && r.settings) {
+                setCfg({
+                    ...DEFAULTS,
+                    ...r.settings,
+                    channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
+                    panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
+                });
+            }
+            else if (!r?.ok) {
+                setMsg(r?.msg ?? "设置保存失败");
+            }
         }
-        else if (!r?.ok) {
-            setMsg(r?.msg ?? "设置保存失败");
+        catch (e) {
+            setMsg("设置保存失败: " + (e?.message ?? e));
         }
     };
     const onStart = async () => {
-        const r = await doStart();
-        setMsg(r?.msg ?? "");
+        try {
+            const r = await doStart();
+            setMsg(r?.msg ?? "");
+        }
+        catch (e) {
+            setMsg("启动失败: " + (e?.message ?? e));
+        }
         refresh();
     };
     const onStop = async () => {
-        const r = await doStop();
-        setMsg(r?.msg ?? "");
+        try {
+            const r = await doStop();
+            setMsg(r?.msg ?? "");
+        }
+        catch (e) {
+            setMsg("停止失败: " + (e?.message ?? e));
+        }
         refresh();
     };
     const onRestart = async () => {
-        const r = await doRestart();
-        setMsg(r?.msg ?? "");
+        try {
+            const r = await doRestart();
+            setMsg(r?.msg ?? "");
+        }
+        catch (e) {
+            setMsg("重启失败: " + (e?.message ?? e));
+        }
         refresh();
     };
     const offset = cfg.offset_ms || 0;
     const offsetText = offset === 0 ? "0" : (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s";
     return (SP_REACT.createElement(SP_REACT.Fragment, null,
         SP_REACT.createElement(DFL.PanelSection, { title: "GameSub \u5B57\u5E55" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.1" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u72B6\u6001", value: st?.running ? "运行中" : "已停止", color: st?.running ? "#4caf50" : "#9e9e9e" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
@@ -189,7 +213,7 @@ function Content() {
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onStart, disabled: !!st?.running && !!st?.inject }, "\u542F\u52A8\u5B57\u5E55")),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onStop, disabled: !st?.running }, "\u505C\u6B62\u5B57\u5E55")),
+                SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onStop, disabled: !st?.running && !st?.inject }, "\u505C\u6B62\u5B57\u5E55")),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onRestart }, "\u91CD\u542F"))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u9891\u9053\u5B57\u5E55" },
@@ -201,6 +225,11 @@ function Content() {
                 SP_REACT.createElement(DFL.ToggleField, { label: "\u97F3\u4E50\u6B4C\u8BCD", checked: cfg.channels.music, onChange: (v) => patch({ channels: { ...cfg.channels, music: v } }) })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u7528\u7535\u53F0", checked: cfg.channels.police, onChange: (v) => patch({ channels: { ...cfg.channels, police: v } }) }))),
+        SP_REACT.createElement(DFL.PanelSection, { title: "\u9876\u90E8\u5B57\u5E55" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u9876\u90E8\u5B57\u5E55", description: "\u5173\u95ED\u540E\u9876\u90E8\u5B8C\u5168\u4E0D\u663E\u793A\u5B57\u5E55", checked: cfg.top_caption, onChange: (v) => patch({ top_caption: v }) })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u9876\u90E8\u663E\u793A\u8DEF\u4EBA", description: "\u5173\u95ED\u65F6\u9876\u90E8\u53EA\u663E\u793A\u7535\u53F0/\u64AD\u5BA2\uFF1B\u8B66\u60C5\u5728\u5DE6\u3001\u6B4C\u8BCD\u5728\u53F3", checked: cfg.top_npc, onChange: (v) => patch({ top_npc: v }) }))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u5B57\u5E55\u8BED\u8A00\u4E0E\u65F6\u95F4" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u8BED\u8A00", value: ["中文优先", "仅原文", "双语"][cfg.lang] ?? "中文优先" })),

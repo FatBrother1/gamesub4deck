@@ -149,3 +149,30 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
 
 注意：overlay 样式或结构改动必须同步 +1 `OVERLAY_VERSION`（当前 13），否则页面里旧代码
 不会更新（`INSTALL_JS` 命中版本号直接返回 already）。
+
+## 2026-12-07 子代理审查修复（v0.5.1，overlay v17）
+
+审查后修复的关键问题：
+
+- **警情卡年龄**改用 `lastReport.updatedAt`（缺失才退回整份 JSON）；同一 `updatedAt`
+  的译文/字段细化不再重置“刚刚”。`event_tap` 在 reset/quit/eof 时同步清
+  `police_report_at`/`last_report_sig`，并强制写盘；stdin EOF 也清空 police/music。
+- **警频栈排序**改为按到达时间 `at`，保留最新 3 条；不能按 `until` 排，否则长句会
+  顶掉刚到的短句。每行保留 90–180 秒。
+- **lastReport 兜底**只在卡片仍新鲜（≤60 秒）时显示，避免旧句永久挂在左侧。
+- **顶部路由**：新增 `top_caption` 总开关和 `top_npc`（默认 false）。顶部只保留
+  电台/播客；警情走左侧卡片+栈，歌词走右侧。hold 时会把所有设置字段回填，
+  避免关开关后旧字幕继续显示 30 秒。
+- **音乐 present/panel 分离**：关掉右侧歌词面板不再影响“音乐在场时路人让位”。
+- **GAP 保持**按 `gap_since` 计算 3 秒，不再按最后一句时间；警频通道的 gap
+  不再写全局 `clear_at`，不会误伤顶部电台 hold。
+- **event_tap 写盘**：reset/quit/eof 强制写，10Hz 节流不会丢终止事件。
+- **lyrics**：key 纳入 artist/instrumental/position/全部 cue；纯音乐无 cues 也显示
+  “纯音乐”；位置行兼容 `displayLocation`。
+- **settings/caption 原子写**；feeder/HUD 读到半截文件时沿用上一次有效值；
+  feeder 的 parec OSError 返回 1，交给 systemd 重启。
+- **run-core.sh** 每次启动用 `pactl get-default-sink` 重新解析 monitor，切换
+  蓝牙/HDMI/扬声器后可自愈。
+- systemd `StartLimitIntervalSec/Burst` 移到 `[Unit]`；`_inject_alive` 带 `_env()`；
+  `_unload` 不再停服务（插件重载不断流，卸载/手动停止才停）。
+- QAM 停止按钮同时检查 core/HUD；设置/启动/停止/重启加异常提示；版本显示 0.5.1。

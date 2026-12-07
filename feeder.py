@@ -23,17 +23,25 @@ EPOCH = 1
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
 
 
+_last_settings = (0, "precision")
+
+
 def load_settings():
+    global _last_settings
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError("settings must be an object")
         off = int(d.get("offset_ms", 0))
         mode = d.get("npc_mode", "precision")
     except (OSError, ValueError, TypeError):
-        return 0, "precision"
+        # 读到半截/临时不可读时沿用上一次有效值，避免把 offset 归零、模式切回 precision
+        return _last_settings
     off = max(-5000, min(5000, off))
     if mode not in ("precision", "completion"):
         mode = "precision"
+    _last_settings = (off, mode)
     return off, mode
 
 
@@ -91,8 +99,11 @@ def main():
                                npc_mode_revision=npc_revision)
                     send(1, 0, json.dumps(cfg).encode())
             send(3, int(time.monotonic_ns() // 1000), y.astype("<f4").tobytes())
-    except (BrokenPipeError, OSError):
+    except BrokenPipeError:
         pass
+    except OSError:
+        sys.stderr.write("parec/pipe OSError\n")
+        return 1
     finally:
         try:
             parec.terminate()

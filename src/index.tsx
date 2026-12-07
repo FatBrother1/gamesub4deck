@@ -34,6 +34,8 @@ type Settings = {
   police_detail: boolean;
   police_stack: boolean;
   support: boolean;
+  top_caption: boolean;
+  top_npc: boolean;
 };
 
 const DEFAULTS: Settings = {
@@ -45,6 +47,8 @@ const DEFAULTS: Settings = {
   police_detail: true,
   police_stack: true,
   support: true,
+  top_caption: true,
+  top_npc: false,
 };
 
 const getStatus = callable<[], Status>("status");
@@ -108,32 +112,48 @@ function Content() {
       channels: { ...c.channels, ...(p.channels ?? {}) },
       panels: { ...c.panels, ...(p.panels ?? {}) },
     }));
-    const r = await updateSettings(p);
-    if (r?.ok && r.settings) {
-      setCfg({
-        ...DEFAULTS,
-        ...r.settings,
-        channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
-        panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
-      });
-    } else if (!r?.ok) {
-      setMsg(r?.msg ?? "设置保存失败");
+    try {
+      const r = await updateSettings(p);
+      if (r?.ok && r.settings) {
+        setCfg({
+          ...DEFAULTS,
+          ...r.settings,
+          channels: { ...DEFAULTS.channels, ...(r.settings.channels ?? {}) },
+          panels: { ...DEFAULTS.panels, ...(r.settings.panels ?? {}) },
+        });
+      } else if (!r?.ok) {
+        setMsg(r?.msg ?? "设置保存失败");
+      }
+    } catch (e: any) {
+      setMsg("设置保存失败: " + (e?.message ?? e));
     }
   };
 
   const onStart = async () => {
-    const r = await doStart();
-    setMsg(r?.msg ?? "");
+    try {
+      const r = await doStart();
+      setMsg(r?.msg ?? "");
+    } catch (e: any) {
+      setMsg("启动失败: " + (e?.message ?? e));
+    }
     refresh();
   };
   const onStop = async () => {
-    const r = await doStop();
-    setMsg(r?.msg ?? "");
+    try {
+      const r = await doStop();
+      setMsg(r?.msg ?? "");
+    } catch (e: any) {
+      setMsg("停止失败: " + (e?.message ?? e));
+    }
     refresh();
   };
   const onRestart = async () => {
-    const r = await doRestart();
-    setMsg(r?.msg ?? "");
+    try {
+      const r = await doRestart();
+      setMsg(r?.msg ?? "");
+    } catch (e: any) {
+      setMsg("重启失败: " + (e?.message ?? e));
+    }
     refresh();
   };
 
@@ -143,6 +163,9 @@ function Content() {
   return (
     <>
       <PanelSection title="GameSub 字幕">
+        <PanelSectionRow>
+          <Row label="插件版本" value="0.5.1" />
+        </PanelSectionRow>
         <PanelSectionRow>
           <Row label="状态" value={st?.running ? "运行中" : "已停止"} color={st?.running ? "#4caf50" : "#9e9e9e"} />
         </PanelSectionRow>
@@ -165,7 +188,7 @@ function Content() {
           <ButtonItem layout="below" onClick={onStart} disabled={!!st?.running && !!st?.inject}>启动字幕</ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={onStop} disabled={!st?.running}>停止字幕</ButtonItem>
+          <ButtonItem layout="below" onClick={onStop} disabled={!st?.running && !st?.inject}>停止字幕</ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={onRestart}>重启</ButtonItem>
@@ -200,6 +223,25 @@ function Content() {
             label="警用电台"
             checked={cfg.channels.police}
             onChange={(v: boolean) => patch({ channels: { ...cfg.channels, police: v } })}
+          />
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="顶部字幕">
+        <PanelSectionRow>
+          <ToggleField
+            label="顶部字幕"
+            description="关闭后顶部完全不显示字幕"
+            checked={cfg.top_caption}
+            onChange={(v: boolean) => patch({ top_caption: v })}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="顶部显示路人"
+            description="关闭时顶部只显示电台/播客；警情在左、歌词在右"
+            checked={cfg.top_npc}
+            onChange={(v: boolean) => patch({ top_npc: v })}
           />
         </PanelSectionRow>
       </PanelSection>

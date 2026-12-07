@@ -18,6 +18,7 @@ state = {
     "police": None,            # 最新 police status
     "police_at": 0.0,          # 收到时间（wall）
     "police_changed_at": 0.0,  # status 内容变化时间
+    "police_report_at": 0.0,   # 最后一条真正的新通报时间（wall）
     "police_lines": [],        # 最近的警频字幕（最多 3 条，各自独立到期）
     "music": None,
     "music_at": 0.0,
@@ -27,6 +28,7 @@ state = {
 }
 last_written = 0.0
 last_police_sig = None
+last_report_sig = None
 
 
 def write_state(force=False):
@@ -77,8 +79,9 @@ def _police_entries(event):
 
 
 def _reading_seconds(zh, en):
-    # 与 worker 的警频阅读时长一致：4~60 秒
-    return min(60.0, max(4.0, 2.5 + len(zh or en) / 4.0))
+    # 左侧警频栈是“最近播报”面板，不像主字幕那样只停留阅读时长；
+    # 至少保留 90 秒，覆盖警情卡的 60 秒存活期，避免两段警频之间左侧整块消失。
+    return min(180.0, max(90.0, 2.5 + len(zh or en) / 4.0))
 
 
 def remember_police_lines(event):
@@ -87,7 +90,7 @@ def remember_police_lines(event):
     for key, zh, en, role in _police_entries(event):
         found = next((x for x in lines if x.get("key") == key), None)
         if found is None:
-            lines.append({"key": key, "zh": zh, "en": en, "role": role,
+            lines.append({"key": key, "zh": zh, "en": en, "role": role, "at": now,
                           "until": now + _reading_seconds(zh, en)})
         else:
             # 同一播报的重复快照：更新文字，但不无限续期
@@ -95,13 +98,14 @@ def remember_police_lines(event):
             if role:
                 found["role"] = role
     lines[:] = [x for x in lines if now < float(x.get("until") or 0)]
-    lines.sort(key=lambda x: x.get("until", 0))
+    # 按“到达时间”排序/保留最新 3 条；不能按 until 排，否则长句会顶掉刚到的短句。
+    lines.sort(key=lambda x: x.get("at", 0))
     del lines[:-MAX_POLICE_LINES]
     return bool(lines)
 
 
 def handle(event):
-    global last_police_sig
+    global last_police_sig, last_report_sig
     kind = event.get("event")
     now = time.time()
     if kind == "police":
@@ -113,9 +117,14 @@ def handle(event):
             if reason in ("reset", "quit", "eof"):
                 state["police"] = None
                 state["police_changed_at"] = now
+                state["police_report_at"] = 0.0
                 state["police_lines"] = []
-            state["clear_reason"] = reason or "police_clear"
-            state["clear_at"] = now
+                state["clear_reason"] = reason
+                state["clear_at"] = now
+                last_report_sig = None
+                last_police_sig = None
+                write_state(force=True)
+            # gap/stale 只属于警频通道，不能写全局 clear_at 去截断顶部电台 hold
         else:
             sig = json.dumps(status, sort_keys=True, ensure_ascii=False)
             if sig != last_police_sig:
@@ -123,9 +132,22 @@ def handle(event):
                 state["police_changed_at"] = now
             state["police"] = status
             state["police_at"] = now
-        write_state()
+            # 只有真正的新通报（lastReport.updatedAt 变化）才刷新卡片年龄；
+            # 同一 updatedAt 的译文/字段细化不重置“刚刚”。
+            report = status.get("lastReport") or {}
+            stamp = report.get("updatedAt")
+            sig = stamp if stamp is not None else (
+                json.dumps(report, sort_keys=True, ensure_ascii=False) if report else None)
+            if sig is not None and sig != last_report_sig:
+                last_report_sig = sig
+                state["police_report_at"] = now
+            elif not state.get("police_report_at"):
+                state["police_report_at"] = now
+            write_state()
     elif kind == "music":
         music = event.get("music")
+        if isinstance(music, dict) and music.get("visible") is False:
+            music = None
         if music is None:
             state["music"] = None
         else:
@@ -134,17 +156,22 @@ def handle(event):
         write_state()
     elif kind == "caption":
         reason = event.get("reason") or ""
+        terminal = reason in ("reset", "eof", "quit")
         if reason in ("reset", "gap", "stale_pcm", "audio_format", "eof", "quit", "lost"):
             state["clear_reason"] = reason
             state["clear_at"] = now
-            if reason in ("reset", "eof", "quit"):
-                state["police"] = None
-                state["music"] = None
-                state["police_lines"] = []
-        if remember_police_lines(event):
+        if terminal:
+            state["police"] = None
+            state["music"] = None
+            state["police_lines"] = []
+            state["police_report_at"] = 0.0
+            state["police_changed_at"] = now
+            last_report_sig = None
+            last_police_sig = None
+        if not terminal and remember_police_lines(event):
             write_state()
         elif reason in ("reset", "gap", "stale_pcm", "audio_format", "eof", "quit", "lost"):
-            write_state()
+            write_state(force=terminal)
     elif kind in ("resource_status", "resource_error", "ready"):
         if kind == "resource_status":
             state["resource"] = {k: event.get(k) for k in
@@ -153,7 +180,7 @@ def handle(event):
             res = state.get("resource") or {}
             issues = list(res.get("issues") or [])
             issues.append({"channel": event.get("channel"), "message": event.get("message")})
-            res.update(loaded=res.get("loaded"), loading=False, issues=issues,
+            res.update(loaded=res.get("loaded"), loading=False, issues=issues[-10:],
                        message=event.get("message") or res.get("message"))
             state["resource"] = res
         else:  # ready：至少 worker 起来了
@@ -184,6 +211,14 @@ def main():
         if event.get("event") in ("police", "music", "caption", "resource_status", "error"):
             sys.stdout.write(line + "\n")
             sys.stdout.flush()
+    # worker 退出/管道断开：清空警情与歌词，避免 HUD 继续显示旧状态
+    state["police"] = None
+    state["music"] = None
+    state["police_lines"] = []
+    state["police_report_at"] = 0.0
+    state["clear_reason"] = "eof"
+    state["clear_at"] = time.time()
+    write_state(force=True)
     return 0
 
 

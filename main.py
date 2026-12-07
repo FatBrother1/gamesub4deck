@@ -120,10 +120,17 @@ def _port_busy(port):
             return True
 
 
+def _write_json_atomic(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
 def _kill_orphans():
     """清掉上一轮残留的 worker/feeder/push（它们会占着 8765 或抢 overlay）。"""
     for pat in (f"{VENV_PY} -m gamesub", f"{PLUGIN_DIR}/feeder.py",
-                f"{PLUGIN_DIR}/hud_inject.py"):
+                f"{PLUGIN_DIR}/hud_inject.py", f"{PLUGIN_DIR}/event_tap.py"):
         try:
             subprocess.run(["pkill", "-f", pat], capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
@@ -162,6 +169,8 @@ def _start_worker(monitor):
     _write_unit("gamesub-core.service", f"""[Unit]
 Description=GameSub recognition core
 After=sound.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -169,8 +178,6 @@ Environment=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 ExecStart=/bin/bash {CORE} {monitor}
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=300
-StartLimitBurst=5
 
 [Install]
 WantedBy=default.target
@@ -250,6 +257,8 @@ def _inject_hud():
     _write_unit("gamesub-hud.service", f"""[Unit]
 Description=GameSub HUD injector
 After=gamesub-core.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -258,8 +267,6 @@ Environment=GAMESUB_HUD_URL={HUD_URL}
 ExecStart={PY} {INJECT} push
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=300
-StartLimitBurst=5
 
 [Install]
 WantedBy=default.target
@@ -274,7 +281,7 @@ WantedBy=default.target
 def _inject_alive():
     try:
         r = subprocess.run(["systemctl", "--user", "is-active", "gamesub-hud.service"],
-                           capture_output=True, text=True, timeout=5)
+                           capture_output=True, text=True, timeout=5, env=_env())
         return r.stdout.strip() == "active"
     except (OSError, subprocess.SubprocessError):
         return False
@@ -305,8 +312,8 @@ class Plugin:
         _log("GameSub4Deck loaded")
 
     async def _unload(self):
-        await self.stop()
-        _log("GameSub4Deck unloaded")
+        # 插件重载/更新不打断正在跑的字幕；只有用户点“停止”或卸载才停服务。
+        _log("GameSub4Deck unloaded (services kept running)")
 
     async def _uninstall(self):
         await self.stop()
@@ -396,10 +403,13 @@ class Plugin:
     async def set_caption(self, size: int = 1, position: int = 0):
         """字号/位置由 HUD 注入进程读取 caption.json 生效，无需重启 worker。"""
         global CAPTION_SIZE, CAPTION_POSITION
-        CAPTION_SIZE, CAPTION_POSITION = int(size), int(position)
         try:
-            with open(os.path.join(GS, "caption.json"), "w", encoding="utf-8") as f:
-                json.dump({"size": CAPTION_SIZE, "position": CAPTION_POSITION}, f)
+            CAPTION_SIZE, CAPTION_POSITION = int(size), int(position)
+        except (TypeError, ValueError):
+            return {"ok": False, "msg": "invalid caption size/position"}
+        try:
+            _write_json_atomic(os.path.join(GS, "caption.json"),
+                               {"size": CAPTION_SIZE, "position": CAPTION_POSITION})
             return {"ok": True}
         except OSError as exc:
             return {"ok": False, "msg": str(exc)}
@@ -414,11 +424,15 @@ class Plugin:
             "police_detail": True,
             "police_stack": True,
             "support": True,
+            "top_caption": True,       # 顶部字幕总开关
+            "top_npc": False,          # 顶部是否显示路人（默认只显示电台/播客）
         }
         try:
             with open(os.path.join(GS, "settings.json"), encoding="utf-8") as f:
                 d = json.load(f)
         except (OSError, ValueError):
+            d = {}
+        if not isinstance(d, dict):
             d = {}
         out = dict(defaults)
         out.update({k: v for k, v in d.items() if k in defaults})
@@ -427,10 +441,18 @@ class Plugin:
             if isinstance(d.get(key), dict):
                 merged.update({k: bool(v) for k, v in d[key].items() if k in merged})
             out[key] = merged
-        out["lang"] = int(out.get("lang", 0)) % 3
-        out["offset_ms"] = max(-5000, min(5000, int(out.get("offset_ms", 0))))
+        try:
+            out["lang"] = int(out.get("lang", 0)) % 3
+        except (TypeError, ValueError):
+            out["lang"] = 0
+        try:
+            out["offset_ms"] = max(-5000, min(5000, int(out.get("offset_ms", 0))))
+        except (TypeError, ValueError):
+            out["offset_ms"] = 0
         if out.get("npc_mode") not in ("precision", "completion"):
             out["npc_mode"] = "precision"
+        for key in ("police_detail", "police_stack", "support", "top_caption", "top_npc"):
+            out[key] = bool(out.get(key))
         return out
 
     async def update_settings(self, patch=None):
@@ -445,13 +467,18 @@ class Plugin:
                 cur[k].update({kk: bool(vv) for kk, vv in v.items() if kk in cur[k]})
             elif k in cur:
                 cur[k] = v
-        cur["lang"] = int(cur.get("lang", 0)) % 3
-        cur["offset_ms"] = max(-5000, min(5000, int(cur.get("offset_ms", 0))))
+        try:
+            cur["lang"] = int(cur.get("lang", 0)) % 3
+        except (TypeError, ValueError):
+            cur["lang"] = 0
+        try:
+            cur["offset_ms"] = max(-5000, min(5000, int(cur.get("offset_ms", 0))))
+        except (TypeError, ValueError):
+            cur["offset_ms"] = 0
         if cur.get("npc_mode") not in ("precision", "completion"):
             cur["npc_mode"] = "precision"
         try:
-            with open(os.path.join(GS, "settings.json"), "w", encoding="utf-8") as f:
-                json.dump(cur, f, ensure_ascii=False)
+            _write_json_atomic(os.path.join(GS, "settings.json"), cur)
             return {"ok": True, "settings": cur}
         except OSError as exc:
             return {"ok": False, "msg": str(exc)}

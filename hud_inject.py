@@ -25,12 +25,12 @@ HOLD_SECONDS = 30.0
 POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警频（视为警情结束）
 POLICE_HOLD_SECONDS = 90.0   # 警频字幕在句子间隙最多保持 90 秒
 GAP_HOLD_SECONDS = 3.0       # 明确收到 GAP/格式变化后只保持 3 秒
-POLICE_STATUS_MAX_AGE = 90.0
+POLICE_STATUS_MAX_AGE = 60.0
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
 PANELS_FILE = "/home/deck/gamesub/panels.json"
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
 HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
-OVERLAY_VERSION = 13
+OVERLAY_VERSION = 17
 
 SETTINGS_DEFAULTS = {
     "lang": 0,
@@ -41,6 +41,8 @@ SETTINGS_DEFAULTS = {
     "police_detail": True,
     "police_stack": True,
     "support": True,
+    "top_caption": True,
+    "top_npc": False,
 }
 
 INSTALL_JS_TEMPLATE = r"""
@@ -256,15 +258,15 @@ INSTALL_JS_TEMPLATE = r"""
       ? '字幕资源异常：' + txt((res.issues[0] || {}).message || (res.issues[0] || {}).channel || '未知')
       : res && res.loading ? '字幕资源加载中…'
       : res && res.loaded === false ? '字幕资源未加载' : '';
-    const mCurText = m && (m.cues || []).length ? String(m.current_index) + '|' + (m.cues[0].translation || '') : '';
-    const key = JSON.stringify([s.caption_size, s.caption_position, lang, primary, secondary, label,
-      p ? [p, s.police_detail, s.support] : null,
+    const key = JSON.stringify([s.caption_size, s.caption_position, lang, primary, secondary, label, s.top_caption,
+      p ? [p, s.police_detail, s.support, Math.round(s.police_age || 0), s.police_latest] : null,
       lines.map((x) => [x.zh, x.en, x.role]),
-      m ? [m.title, m.current_index, mCurText] : null, resMsg]);
+      m ? [m.title, m.artist, m.instrumental, m.current_index, m.position_seconds,
+           (m.cues || []).map((c) => [c.index, c.translation, c.original])] : null, resMsg]);
     if (key === window.__gamesubKey) return;
-    window.__gamesubKey = key;
 
-    // 字幕
+    // 字幕（顶部总开关）
+    main.style.display = s.top_caption === false ? 'none' : 'flex';
     const size = s.caption_size ?? 1, pos = s.caption_position ?? 0;
     main.style.fontSize = size === 0 ? 'min(2.2vh,1.25vw)' : size === 2 ? 'min(4.4vh,2.5vw)' : 'min(3.2vh,1.8vw)';
     if (pos === 1) { main.style.top = '1.5%'; main.style.bottom = '70%'; main.style.justifyContent = 'flex-start'; }
@@ -288,14 +290,18 @@ INSTALL_JS_TEMPLATE = r"""
       pStatus.style.display = pStatus.textContent ? 'block' : 'none';
 
       const rep = p.lastReport || {};
-      pDispatch.textContent = first(rep.meaning_zh, rep.utterance_en);
+      const latest = s.police_latest || null;
+      pDispatch.textContent = latest
+        ? first(latest.zh, latest.en)
+        : first(rep.meaning_zh, rep.utterance_en);
       pDispatch.style.display = pDispatch.textContent ? 'block' : 'none';
 
       pRows.innerHTML = '';
       if (s.police_detail !== false) {
         const mob = p.mobility || {};
         addRow('载具', first(mob.description, [mob.colorLabel, mob.vehicleClass, mob.model].filter(Boolean).join(' ')));
-        addRow('位置', (p.location || {}).place);
+        const loc = p.displayLocation || p.location || {};
+        addRow('位置', loc.place);
         const looks = [];
         if ((p.appearance || {}).description) looks.push(p.appearance.description);
         for (const person of p.appearances || []) {
@@ -352,9 +358,11 @@ INSTALL_JS_TEMPLATE = r"""
         pChips.appendChild(el);
       }
       pChips.style.display = chips.length ? 'flex' : 'none';
-      const depSig = chips.map((c) => c.key).join('|');
+      const depSig = JSON.stringify(chips.map((c) => c.key));
       if (window.__gamesubDepSig !== null && depSig !== window.__gamesubDepSig && chips.length) {
-        const fresh = chips.find((c) => window.__gamesubDepSig.indexOf(c.key) < 0);
+        let prev = [];
+        try { prev = JSON.parse(window.__gamesubDepSig || '[]'); } catch (e) { prev = []; }
+        const fresh = chips.find((c) => !prev.includes(c.key));
         if (fresh) showToast('支援：' + fresh.text + (fresh.stage ? ' ' + fresh.stage : ''));
       }
       window.__gamesubDepSig = depSig;
@@ -398,7 +406,7 @@ INSTALL_JS_TEMPLATE = r"""
     }
 
     // 歌词
-    if (m && (m.cues || []).length) {
+    if (m && ((m.cues || []).length || m.instrumental)) {
       const cues = (m.cues || []).slice().sort((a, b) => a.index - b.index);
       let cur = cues.findIndex((c) => c.index === m.current_index);
       if (cur < 0) {
@@ -425,6 +433,7 @@ INSTALL_JS_TEMPLATE = r"""
     } else {
       resource.style.display = 'none';
     }
+    window.__gamesubKey = key;
   };
   new ResizeObserver(fit).observe(main);
   return 'installed';
@@ -569,12 +578,20 @@ def read_hud_state():
         return {}
 
 
+_last_settings = None
+
+
 def read_settings():
+    global _last_settings
     d = {}
     try:
         with open(SETTINGS_FILE, encoding="utf-8") as f:
             d = json.load(f)
+        if not isinstance(d, dict):
+            raise ValueError("settings must be an object")
     except (OSError, ValueError, TypeError):
+        if _last_settings is not None:
+            return dict(_last_settings)
         d = {}
     if "panels" not in d:
         try:
@@ -599,6 +616,9 @@ def read_settings():
         out["offset_ms"] = 0
     if out.get("npc_mode") not in ("precision", "completion"):
         out["npc_mode"] = "precision"
+    for key in ("police_detail", "police_stack", "support", "top_caption", "top_npc"):
+        out[key] = bool(out.get(key))
+    _last_settings = out
     return out
 
 
@@ -606,8 +626,10 @@ def read_caption():
     try:
         with open(CAPTION_FILE, encoding="utf-8") as f:
             cap = json.load(f)
+        if not isinstance(cap, dict):
+            raise ValueError("caption must be an object")
         return int(cap.get("size", 1)), int(cap.get("position", 1))
-    except (OSError, ValueError, TypeError):
+    except (OSError, ValueError, TypeError, AttributeError):
         return 1, 1
 
 
@@ -622,6 +644,13 @@ def _kind(value):
     if s.startswith("music"):
         return "music"
     return ""
+
+
+def _display_kind(value):
+    s = str(value or "").lower()
+    if s.startswith("podcast"):
+        return "podcast"
+    return _kind(value)
 
 
 def _clear_caption(state):
@@ -642,28 +671,30 @@ def filter_caption(state, channels_cfg, music_active, radio_recent):
             if not isinstance(ch, dict):
                 continue
             kind = _kind(ch.get("channel")) or _kind(ch.get("source_kind"))
+            dkind = _display_kind(ch.get("channel")) or _display_kind(ch.get("source_kind"))
             if kind and not channels_cfg.get(kind, True):
                 continue
-            kept.append((ch, kind))
+            kept.append((ch, kind, dkind))
         if not kept:
             return _clear_caption(state), set()
-        kinds = {k for _, k in kept if k}
+        kinds = {k for _, k, _ in kept if k}
         if "npc" in kinds and ("radio" in kinds or "music" in kinds):
-            kept = [(ch, k) for ch, k in kept if k != "npc"]
+            kept = [(ch, k, dk) for ch, k, dk in kept if k != "npc"]
             kinds.discard("npc")
         if kinds == {"npc"} and (music_active or radio_recent):
             return _clear_caption(state), set()
         if not kept:
             return _clear_caption(state), set()
-        zh = "\n".join(t for ch, _ in kept
+        dkinds = {dk for _, _, dk in kept if dk}
+        zh = "\n".join(t for ch, _, _ in kept
                        for t in [str(ch.get("translated_text") or ch.get("translation") or "").strip()] if t)
-        src = "\n".join(t for ch, _ in kept
+        src = "\n".join(t for ch, _, _ in kept
                         for t in [str(ch.get("source_text") or ch.get("source") or "").strip()] if t)
         out = dict(state)
         out["translated_text"] = zh
         out["source_text"] = src
-        out["source_kind"] = next(iter(kinds)) if len(kinds) == 1 else ("mixed" if kinds else "")
-        out["channels"] = [ch for ch, _ in kept]
+        out["source_kind"] = next(iter(dkinds)) if len(dkinds) == 1 else ("mixed" if dkinds else "")
+        out["channels"] = [ch for ch, _, _ in kept]
         return out, kinds
 
     kind = _kind(state.get("source_kind"))
@@ -672,6 +703,40 @@ def filter_caption(state, channels_cfg, music_active, radio_recent):
     if kind == "npc" and (music_active or radio_recent):
         return _clear_caption(state), set()
     return state, ({kind} if kind else set())
+
+
+def filter_top(state, top_caption, top_npc):
+    """顶部只保留电台/播客（可选路人）；警情走左侧、歌词走右侧。"""
+    if not top_caption:
+        return _clear_caption(state), set()
+    channels = state.get("channels") or []
+    if channels:
+        kept = []
+        for ch in channels:
+            if not isinstance(ch, dict):
+                continue
+            kind = _kind(ch.get("channel")) or _kind(ch.get("source_kind"))
+            dkind = _display_kind(ch.get("channel")) or _display_kind(ch.get("source_kind"))
+            if kind == "radio" or (kind == "npc" and top_npc):
+                kept.append((ch, kind, dkind))
+        if not kept:
+            return _clear_caption(state), set()
+        kinds = {k for _, k, _ in kept if k}
+        dkinds = {dk for _, _, dk in kept if dk}
+        zh = "\n".join(t for ch, _, _ in kept
+                       for t in [str(ch.get("translated_text") or ch.get("translation") or "").strip()] if t)
+        src = "\n".join(t for ch, _, _ in kept
+                        for t in [str(ch.get("source_text") or ch.get("source") or "").strip()] if t)
+        out = dict(state)
+        out["translated_text"] = zh
+        out["source_text"] = src
+        out["source_kind"] = next(iter(dkinds)) if len(dkinds) == 1 else ("mixed" if dkinds else "")
+        out["channels"] = [ch for ch, _, _ in kept]
+        return out, kinds
+    kind = _kind(state.get("source_kind"))
+    if kind == "radio" or (kind == "npc" and top_npc):
+        return state, {kind}
+    return _clear_caption(state), set()
 
 
 def _police_only(state):
@@ -758,6 +823,8 @@ def push_loop():
             state["police_detail"] = settings["police_detail"]
             state["police_stack"] = settings["police_stack"]
             state["support"] = settings["support"]
+            state["top_caption"] = settings["top_caption"]
+            state["top_npc"] = settings["top_npc"]
 
             hs = read_hud_state()
             # 事件驱动清除：RESET/QUIT/EOF 立即丢弃保持；GAP/格式变化只保留 3 秒
@@ -774,74 +841,84 @@ def push_loop():
                 elif reason in ("gap", "stale_pcm", "audio_format"):
                     gap_since = now
 
-            # 音乐面板（也用于判断路人是否让位）
-            music = hs.get("music") if (chans["music"] and settings["panels"]["music"]) else None
-            if music is not None and time.time() - float(hs.get("music_at") or 0) > 20:
-                music = None
-            if music is not None:
-                state["music"] = music
+            # 音乐：present 用于判断路人让位；panel 控制右侧歌词是否显示
+            music_present = hs.get("music") if chans["music"] else None
+            if isinstance(music_present, dict) and music_present.get("visible") is False:
+                music_present = None
+            if music_present is not None and time.time() - float(hs.get("music_at") or 0) > 20:
+                music_present = None
+            music_panel = music_present if settings["panels"]["music"] else None
+            if music_panel is not None:
+                state["music"] = music_panel
 
             # 频道开关 + 路人让位
             radio_recent = bool(last_radio_at and now - last_radio_at < 20)
-            state, kinds = filter_caption(state, chans, music is not None, radio_recent)
+            state, kinds = filter_caption(state, chans, music_present is not None, radio_recent)
             has_text = bool(state.get("translated_text") or state.get("source_text"))
             if has_text and "radio" in kinds:
                 last_radio_at = now
 
-            # 警频优先：警频出现后一直显示，直到 60 秒没有新警频才让位
-            if chans["police"]:
-                police_state = _police_only(state)
-                if police_state is not None:
-                    state = police_state
-                    police_payload = dict(state)
-                    police_until = now + POLICE_SILENCE_SECONDS
-                elif police_payload is not None and now < police_until and has_text:
-                    keep = dict(police_payload)
-                    keep["caption_size"] = state.get("caption_size", keep.get("caption_size", 1))
-                    keep["caption_position"] = state.get("caption_position", keep.get("caption_position", 1))
-                    keep["lang"] = settings["lang"]
-                    state = keep
-            else:
-                police_payload = None
-                police_until = 0.0
+            # 顶部只保留电台/播客（可选路人）；警情在左侧，歌词在右侧
+            had_text = has_text
+            state, top_kinds = filter_top(state, settings["top_caption"], settings["top_npc"])
+            has_text = bool(state.get("translated_text") or state.get("source_text"))
 
             # 句子间隙保持上一条，避免闪烁；RESET/GAP 由上面的 clear 事件精确截断
-            if state.get("translated_text") or state.get("source_text"):
+            if has_text:
                 last_payload = dict(state)
                 last_text_at = now
                 gap_since = 0.0
+            elif had_text:
+                # 当前是警情/歌词/被关闭的路人：顶部不保留旧电台字幕
+                last_payload = None
             elif last_payload is not None:
                 # 保持中的那条如果已被用户关掉频道，或路人该让位，就立即丢弃
                 lp_kind = _kind(last_payload.get("source_kind"))
-                if lp_kind and not chans.get(lp_kind, True):
+                if lp_kind not in ("radio", "npc"):
                     last_payload = None
-                elif lp_kind == "npc" and (music is not None or radio_recent):
+                elif lp_kind and not chans.get(lp_kind, True):
                     last_payload = None
-            if not (state.get("translated_text") or state.get("source_text")) and last_payload is not None:
-                limit = POLICE_HOLD_SECONDS if last_payload.get("source_kind") == "police" else HOLD_SECONDS
-                if gap_since and last_payload.get("source_kind") != "police":
-                    limit = min(limit, GAP_HOLD_SECONDS)
-                if now - last_text_at < limit:
+                elif lp_kind == "npc" and not settings["top_npc"]:
+                    last_payload = None
+                elif lp_kind == "npc" and (music_present is not None or radio_recent):
+                    last_payload = None
+            if not has_text and last_payload is not None:
+                if not settings["top_caption"]:
+                    last_payload = None
+                elif (now - last_text_at < HOLD_SECONDS
+                      and (not gap_since or now - gap_since < GAP_HOLD_SECONDS)):
                     hold = dict(last_payload)
                     hold["caption_size"] = state.get("caption_size", hold.get("caption_size", 1))
                     hold["caption_position"] = state.get("caption_position", hold.get("caption_position", 1))
                     hold["lang"] = settings["lang"]
+                    # hold 不能冻结设置开关，否则关顶部/详情/支援在 30 秒内不生效
+                    for key in ("top_caption", "top_npc", "police_detail",
+                                "police_stack", "support"):
+                        hold[key] = settings[key]
                     state = hold
 
-            # 警情卡
-            police = hs.get("police") if (chans["police"] and settings["panels"]["police"]) else None
-            if police is not None:
-                age = time.time() - float(hs.get("police_at") or 0)
-                if age > POLICE_STATUS_MAX_AGE:
-                    police = None
-                else:
-                    state["police"] = police
-                    state["police_age"] = max(0.0, time.time() - float(hs.get("police_changed_at") or 0))
+            # 警情卡/警频栈：先算“最新信息时间”，再决定卡片是否新鲜
+            now_wall = time.time()
+            report_at = float(hs.get("police_report_at") or hs.get("police_changed_at") or 0)
+            latest_at = report_at
+            for item in hs.get("police_lines") or []:
+                if not isinstance(item, dict):
+                    continue
+                if float(item.get("until") or 0) > now_wall and item.get("at"):
+                    latest_at = max(latest_at, float(item["at"]))
+            police_age = max(0.0, now_wall - latest_at)
+            raw_police = hs.get("police") or {}
+            police_fresh = bool(raw_police) and police_age <= POLICE_STATUS_MAX_AGE
 
-            # 警频三路字幕栈（event_tap 已按各自阅读时长维护）
-            if chans["police"] and settings["police_stack"]:
+            police = raw_police if (chans["police"] and settings["panels"]["police"]
+                                    and police_fresh) else None
+            if police:
+                state["police"] = police
+                state["police_age"] = police_age
+
+            # 警频三路字幕栈（event_tap 已按到达时间维护，最多 3 条）
+            if chans["police"]:
                 lines = hs.get("police_lines") or []
-                now_wall = time.time()
                 stack = []
                 for item in lines[:3]:
                     if not isinstance(item, dict):
@@ -850,9 +927,34 @@ def push_loop():
                     if ttl <= 0:
                         continue
                     stack.append({"zh": item.get("zh") or "", "en": item.get("en") or "",
-                                  "role": item.get("role") or "", "ttl": round(ttl, 1)})
+                                  "role": item.get("role") or "", "ttl": round(ttl, 1),
+                                  "age": max(0.0, now_wall - float(item.get("at") or now_wall))})
+                # 有些警情 status 更新没有对应的 caption 事件（例如部署/计划类通报），
+                # 此时用 lastReport 兜底；只在卡片仍新鲜时兜底，避免永久挂旧句。
+                if not stack and police_fresh:
+                    rep = raw_police.get("lastReport") or {}
+                    zh = str(rep.get("meaning_zh") or "").strip()
+                    en = str(rep.get("utterance_en") or "").strip()
+                    if zh or en:
+                        stack.append({"zh": zh, "en": en,
+                                      "role": rep.get("speaker_role") or "", "ttl": 0,
+                                      "age": police_age})
                 if stack:
-                    state["policeStack"] = stack
+                    if settings["police_stack"]:
+                        state["policeStack"] = stack
+                    latest = stack[-1]
+                    # 卡片主行取“最新信息”：字幕行和 status.lastReport 谁更新用谁
+                    rep = raw_police.get("lastReport") or {}
+                    line_at = now_wall - float(latest.get("age") or 0)
+                    if report_at > line_at:
+                        zh = str(rep.get("meaning_zh") or "").strip()
+                        en = str(rep.get("utterance_en") or "").strip()
+                        if zh or en:
+                            latest = {"zh": zh, "en": en,
+                                      "role": rep.get("speaker_role") or ""}
+                    state["police_latest"] = {"zh": latest.get("zh") or "",
+                                              "en": latest.get("en") or "",
+                                              "role": latest.get("role") or ""}
 
             # 资源状态
             res = hs.get("resource")
@@ -867,7 +969,8 @@ def push_loop():
             if present is False:
                 cdp.evaluate(INSTALL_JS)
             cdp.evaluate(f"window.__gamesubRender && window.__gamesubRender({payload})")
-        except (OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError, struct.error):
+        except (OSError, EOFError, RuntimeError, ValueError, KeyError, TypeError,
+                NameError, AttributeError, IndexError, struct.error):
             try:
                 if cdp:
                     cdp.close()
