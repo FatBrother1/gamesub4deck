@@ -93,7 +93,7 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
   事件落盘到 `/home/deck/gamesub/hud_state.json`（只回显重要事件到 journal）。
 - `hud_inject.py` 每轮读 hud_state.json，payload 附带 `police`/`police_age`/`music`；
   overlay v7 新增两个面板：
-  - 左上警情卡：状态（失去目视/目视中/搜索中）+ 事实年龄 + 调度播报（meaning_zh）+ 载具描述，边框失视红色实线。
+  - 左上警情卡（top 9.5%，避开血量/耐力条）：状态（失去目视/目视中/搜索中）+ 事实年龄 + 调度播报（meaning_zh）+ 载具描述，边框失视红色实线。
   - 右侧歌词：歌名/歌手 + 上/中/下三行，当前句高亮，`instrumental` 显示“纯音乐”。
 - 警情 45 秒无更新自动隐藏；歌词 20 秒无更新隐藏。
 

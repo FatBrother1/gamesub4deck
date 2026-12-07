@@ -24,7 +24,7 @@ PUSH_INTERVAL = 0.1
 HOLD_SECONDS = 30.0
 POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警频（视为警情结束）
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
-OVERLAY_VERSION = 7
+OVERLAY_VERSION = 8
 
 INSTALL_JS_TEMPLATE = r"""
 (() => {
@@ -70,7 +70,7 @@ INSTALL_JS_TEMPLATE = r"""
   const police = document.createElement('div');
   police.id = '__gamesub_police';
   Object.assign(police.style, {
-    position: 'absolute', left: '2%', top: '2%', width: '300px', padding: '10px 12px',
+    position: 'absolute', left: '2%', top: '9.5%', width: '300px', padding: '10px 12px',
     background: 'rgba(0,0,0,.42)', border: '2px solid #ff5252', borderRadius: '8px',
     color: '#eee', fontSize: '13px', lineHeight: '1.4', display: 'none', textAlign: 'left',
   });
