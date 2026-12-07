@@ -4,11 +4,12 @@ import {
   PanelSectionRow,
   ButtonItem,
   ToggleField,
+  SliderField,
   staticClasses,
 } from "@decky/ui";
 import { callable } from "@decky/api";
 import { FaClosedCaptioning } from "react-icons/fa";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 type Status = {
   running: boolean;
@@ -36,6 +37,7 @@ type Settings = {
   support: boolean;
   top_caption: boolean;
   top_npc: boolean;
+  police_opacity: number;
 };
 
 const DEFAULTS: Settings = {
@@ -49,6 +51,7 @@ const DEFAULTS: Settings = {
   support: true,
   top_caption: true,
   top_npc: true,
+  police_opacity: 90,
 };
 
 const getStatus = callable<[], Status>("status");
@@ -157,6 +160,13 @@ function Content() {
     refresh();
   };
 
+  const opTimer = useRef<any>(null);
+  const patchOpacity = (v: number) => {
+    setCfg((c) => ({ ...c, police_opacity: v }));
+    if (opTimer.current) clearTimeout(opTimer.current);
+    opTimer.current = setTimeout(() => patch({ police_opacity: v }), 300);
+  };
+
   const offset = cfg.offset_ms || 0;
   const offsetText = offset === 0 ? "0" : (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s";
 
@@ -164,7 +174,7 @@ function Content() {
     <>
       <PanelSection title="GameSub 字幕">
         <PanelSectionRow>
-          <Row label="插件版本" value="0.5.2" />
+          <Row label="插件版本" value="0.5.3" />
         </PanelSectionRow>
         <PanelSectionRow>
           <Row label="状态" value={st?.running ? "运行中" : "已停止"} color={st?.running ? "#4caf50" : "#9e9e9e"} />
@@ -296,6 +306,19 @@ function Content() {
       </PanelSection>
 
       <PanelSection title="警情显示">
+        <PanelSectionRow>
+          <SliderField
+            label="警情窗口透明度"
+            description="警情卡、警频字幕栈、支援提示的背景"
+            value={cfg.police_opacity}
+            min={0}
+            max={100}
+            step={5}
+            showValue
+            valueSuffix="%"
+            onChange={patchOpacity}
+          />
+        </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
             label="详细信息"

@@ -187,3 +187,13 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
   关掉「顶部显示路人」。路人不显示时，自由探索里大量对话会完全没有字幕。
 - 验证：mock 状态序列 radio → music → police → 空，顶部字幕始终保持 30 秒；
   实机合成渲染截图确认顶部为「电台: …」、左侧卡片/栈、右侧歌词同时正常。
+
+## 警情窗口透明度（v0.5.3，2026-12-07，overlay v18）
+
+- 设置项 `police_opacity`（0–100，默认 90），QAM「警情显示」里的 SliderField 百分比条，
+  拖动时本地立即生效、300ms 防抖后落盘。
+- 作用于三处警情窗口的背景 alpha：左上警情卡、左下警频字幕栈、左上支援/路障 toast。
+  文字颜色/描边不随透明度变化，调到 0 时只剩文字。
+- 实现：overlay 每帧读 `s.police_opacity`，写 `rgba(8,8,8,op)` / `rgba(198,40,40,op)`；
+  key 里带上该值，拖动时立即重渲染。
+- 实测 40% 与 90%：card/plate/toast 的 computed background 分别为 0.4 / 0.9。

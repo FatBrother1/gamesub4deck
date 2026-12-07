@@ -426,6 +426,7 @@ class Plugin:
             "support": True,
             "top_caption": True,       # 顶部字幕总开关
             "top_npc": True,           # 顶部是否显示路人（默认显示；关掉则只剩电台/播客）
+            "police_opacity": 90,      # 警情卡/警频栈/支援提示的背景不透明度 %
         }
         try:
             with open(os.path.join(GS, "settings.json"), encoding="utf-8") as f:
@@ -453,6 +454,10 @@ class Plugin:
             out["npc_mode"] = "precision"
         for key in ("police_detail", "police_stack", "support", "top_caption", "top_npc"):
             out[key] = bool(out.get(key))
+        try:
+            out["police_opacity"] = max(0, min(100, int(out.get("police_opacity", 90))))
+        except (TypeError, ValueError):
+            out["police_opacity"] = 90
         return out
 
     async def update_settings(self, patch=None):

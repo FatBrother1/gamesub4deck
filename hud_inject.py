@@ -30,7 +30,7 @@ CAPTION_FILE = "/home/deck/gamesub/caption.json"
 PANELS_FILE = "/home/deck/gamesub/panels.json"
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
 HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
-OVERLAY_VERSION = 17
+OVERLAY_VERSION = 18
 
 SETTINGS_DEFAULTS = {
     "lang": 0,
@@ -43,6 +43,7 @@ SETTINGS_DEFAULTS = {
     "support": True,
     "top_caption": True,
     "top_npc": True,
+    "police_opacity": 90,
 }
 
 INSTALL_JS_TEMPLATE = r"""
@@ -252,6 +253,8 @@ INSTALL_JS_TEMPLATE = r"""
       : kind === 'police' ? '警频：' : '') : '';
     const p = s.police || null;
     const m = s.music || null;
+    const opPct = Math.max(0, Math.min(100, Number(s.police_opacity ?? 90))) / 100;
+    toast.style.background = 'rgba(198,40,40,' + opPct + ')';
     const lines = Array.isArray(s.policeStack) ? s.policeStack : [];
     const res = s.resource || null;
     const resMsg = res && (res.issues || []).length
@@ -259,7 +262,7 @@ INSTALL_JS_TEMPLATE = r"""
       : res && res.loading ? '字幕资源加载中…'
       : res && res.loaded === false ? '字幕资源未加载' : '';
     const key = JSON.stringify([s.caption_size, s.caption_position, lang, primary, secondary, label, s.top_caption,
-      p ? [p, s.police_detail, s.support, Math.round(s.police_age || 0), s.police_latest] : null,
+      p ? [p, s.police_detail, s.support, Math.round(s.police_age || 0), s.police_latest, s.police_opacity] : null,
       lines.map((x) => [x.zh, x.en, x.role]),
       m ? [m.title, m.artist, m.instrumental, m.current_index, m.position_seconds,
            (m.cues || []).map((c) => [c.index, c.translation, c.original])] : null, resMsg]);
@@ -368,6 +371,7 @@ INSTALL_JS_TEMPLATE = r"""
       window.__gamesubDepSig = depSig;
 
       police.style.display = 'block';
+      police.style.background = 'rgba(8,8,8,' + opPct + ')';
       const lost = String(raw).indexOf('lost') >= 0;
       const searching = se.state === 'active' || se.state === 'ordered' || raw === 'searching';
       police.style.borderColor = lost ? '#ff5252' : searching ? '#ffb74d' : '#c9c9c9';
@@ -382,7 +386,7 @@ INSTALL_JS_TEMPLATE = r"""
     if (s.police_stack !== false && lines.length) {
       for (const item of lines) {
         const plate = document.createElement('div');
-        plate.style.cssText = 'background:rgba(8,8,8,.90);border-left:3px solid #ff8a80;' +
+        plate.style.cssText = 'background:rgba(8,8,8,' + opPct + ');border-left:3px solid #ff8a80;' +
           'border-radius:4px;padding:4px 8px;color:#fff;font-size:12.5px;line-height:1.35;' +
           'text-shadow:0 1px 2px rgba(0,0,0,.8)';
         const role = ROLE[item.role] || ['警频', '#ff8a80'];
@@ -618,6 +622,10 @@ def read_settings():
         out["npc_mode"] = "precision"
     for key in ("police_detail", "police_stack", "support", "top_caption", "top_npc"):
         out[key] = bool(out.get(key))
+    try:
+        out["police_opacity"] = max(0, min(100, int(out.get("police_opacity", 90))))
+    except (TypeError, ValueError):
+        out["police_opacity"] = 90
     _last_settings = out
     return out
 
@@ -825,6 +833,7 @@ def push_loop():
             state["support"] = settings["support"]
             state["top_caption"] = settings["top_caption"]
             state["top_npc"] = settings["top_npc"]
+            state["police_opacity"] = settings["police_opacity"]
 
             hs = read_hud_state()
             # 事件驱动清除：RESET/QUIT/EOF 立即丢弃保持；GAP/格式变化只保留 3 秒

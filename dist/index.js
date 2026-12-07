@@ -88,6 +88,7 @@ const DEFAULTS = {
     support: true,
     top_caption: true,
     top_npc: true,
+    police_opacity: 90,
 };
 const getStatus = callable("status");
 const doStart = callable("start");
@@ -192,12 +193,19 @@ function Content() {
         }
         refresh();
     };
+    const opTimer = SP_REACT.useRef(null);
+    const patchOpacity = (v) => {
+        setCfg((c) => ({ ...c, police_opacity: v }));
+        if (opTimer.current)
+            clearTimeout(opTimer.current);
+        opTimer.current = setTimeout(() => patch({ police_opacity: v }), 300);
+    };
     const offset = cfg.offset_ms || 0;
     const offsetText = offset === 0 ? "0" : (offset > 0 ? "+" : "") + (offset / 1000).toFixed(1) + "s";
     return (SP_REACT.createElement(SP_REACT.Fragment, null,
         SP_REACT.createElement(DFL.PanelSection, { title: "GameSub \u5B57\u5E55" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
-                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.2" })),
+                SP_REACT.createElement(Row, { label: "\u63D2\u4EF6\u7248\u672C", value: "0.5.3" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u72B6\u6001", value: st?.running ? "运行中" : "已停止", color: st?.running ? "#4caf50" : "#9e9e9e" })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
@@ -248,6 +256,8 @@ function Content() {
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => patch({ npc_mode: cfg.npc_mode === "completion" ? "precision" : "completion" }) }, "\u5207\u6362 NPC \u6A21\u5F0F"))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u8B66\u60C5\u663E\u793A" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.SliderField, { label: "\u8B66\u60C5\u7A97\u53E3\u900F\u660E\u5EA6", description: "\u8B66\u60C5\u5361\u3001\u8B66\u9891\u5B57\u5E55\u6808\u3001\u652F\u63F4\u63D0\u793A\u7684\u80CC\u666F", value: cfg.police_opacity, min: 0, max: 100, step: 5, showValue: true, valueSuffix: "%", onChange: patchOpacity })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ToggleField, { label: "\u8BE6\u7EC6\u4FE1\u606F", description: "\u8F7D\u5177\u3001\u4F4D\u7F6E\u3001\u5916\u89C2\u3001\u8863\u7740\u3001\u5A01\u80C1\u3001\u5ACC\u7591", checked: cfg.police_detail, onChange: (v) => patch({ police_detail: v }) })),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
