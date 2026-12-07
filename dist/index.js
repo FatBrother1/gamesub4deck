@@ -83,6 +83,8 @@ const doStop = callable("stop");
 const doRestart = callable("restart");
 const setCaption = callable("set_caption");
 const getCaption = callable("get_caption");
+const getPanels = callable("get_panels");
+const setPanels = callable("set_panels");
 function Row({ label, value, color }) {
     return (SP_REACT.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: "12px", padding: "2px 0", gap: "8px" } },
         SP_REACT.createElement("span", { style: { opacity: 0.7, flexShrink: 0 } }, label),
@@ -93,6 +95,8 @@ function Content() {
     const [msg, setMsg] = SP_REACT.useState("");
     const [size, setSize] = SP_REACT.useState(1);
     const [pos, setPos] = SP_REACT.useState(1);
+    const [policeOn, setPoliceOn] = SP_REACT.useState(true);
+    const [musicOn, setMusicOn] = SP_REACT.useState(true);
     const refresh = async () => {
         try {
             setSt(await getStatus());
@@ -103,6 +107,12 @@ function Content() {
     };
     SP_REACT.useEffect(() => {
         refresh();
+        getPanels().then((r) => {
+            if (r) {
+                setPoliceOn(r.police !== false);
+                setMusicOn(r.music !== false);
+            }
+        }).catch(() => { });
         getCaption().then((r) => {
             if (r) {
                 setSize(r.size ?? 1);
@@ -147,6 +157,25 @@ function Content() {
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onStop, disabled: !st?.running }, "\u505C\u6B62\u5B57\u5E55")),
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: onRestart }, "\u91CD\u542F"))),
+        SP_REACT.createElement(DFL.PanelSection, { title: "\u9762\u677F" },
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u8B66\u60C5\u5361\uFF08\u5DE6\u4E0A\uFF09", description: "\u8B66\u65B9\u72B6\u6001\u3001\u4E8B\u5B9E\u5E74\u9F84\u3001\u8C03\u5EA6\u64AD\u62A5\u3001\u8F7D\u5177", checked: policeOn, onChange: async (v) => {
+                        setPoliceOn(v);
+                        const r = await setPanels(v, musicOn);
+                        if (!r?.ok) {
+                            setPoliceOn(!v);
+                            setMsg(r?.msg ?? "切换失败");
+                        }
+                    } })),
+            SP_REACT.createElement(DFL.PanelSectionRow, null,
+                SP_REACT.createElement(DFL.ToggleField, { label: "\u6EDA\u52A8\u6B4C\u8BCD\uFF08\u53F3\u4FA7\uFF09", description: "\u6B4C\u540D/\u6B4C\u624B + \u4E0A/\u4E2D/\u4E0B\u4E09\u884C\u6B4C\u8BCD", checked: musicOn, onChange: async (v) => {
+                        setMusicOn(v);
+                        const r = await setPanels(policeOn, v);
+                        if (!r?.ok) {
+                            setMusicOn(!v);
+                            setMsg(r?.msg ?? "切换失败");
+                        }
+                    } }))),
         SP_REACT.createElement(DFL.PanelSection, { title: "\u5B57\u5E55\u6837\u5F0F" },
             SP_REACT.createElement(DFL.PanelSectionRow, null,
                 SP_REACT.createElement(Row, { label: "\u5B57\u53F7", value: ["小", "中", "大"][size] ?? "中" })),

@@ -99,6 +99,12 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
 - **worker 在音频间隙会发 `police status=null`（reason=gap）**，不能当成警情结束；
   `event_tap` 只在 reset/quit/eof 时清空，其余保留上一份 status。
 
+## 面板开关
+
+`/home/deck/gamesub/panels.json`：`{"police": bool, "music": bool}`，QAM「面板」两个 ToggleField
+读写（`get_panels` / `set_panels`）。hud_inject 每轮读取，关闭时 payload 不带对应数据，
+面板立即隐藏。实测：police off → 卡 none/歌词 block；music off → 卡 block/歌词 none。
+
 ## 其它坑
 
 - Decky 后端是 PyInstaller 的 Python，**没有 numpy/scipy**，所以 feeder 必须用 venv python。

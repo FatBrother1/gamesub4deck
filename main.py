@@ -404,6 +404,22 @@ class Plugin:
         except OSError as exc:
             return {"ok": False, "msg": str(exc)}
 
+    async def get_panels(self):
+        try:
+            with open(os.path.join(GS, "panels.json"), encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        return {"police": bool(d.get("police", True)), "music": bool(d.get("music", True))}
+
+    async def set_panels(self, police: bool = True, music: bool = True):
+        try:
+            with open(os.path.join(GS, "panels.json"), "w", encoding="utf-8") as f:
+                json.dump({"police": bool(police), "music": bool(music)}, f)
+            return {"ok": True}
+        except OSError as exc:
+            return {"ok": False, "msg": str(exc)}
+
     async def get_caption(self):
         try:
             with open(os.path.join(GS, "caption.json"), encoding="utf-8") as f:

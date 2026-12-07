@@ -329,6 +329,16 @@ def remove():
 
 
 HUD_STATE_FILE = "/home/deck/gamesub/hud_state.json"
+PANELS_FILE = "/home/deck/gamesub/panels.json"
+
+
+def read_panels():
+    try:
+        with open(PANELS_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        return bool(d.get("police", True)), bool(d.get("music", True))
+    except (OSError, ValueError):
+        return True, True
 
 
 def read_hud_state():
@@ -431,8 +441,9 @@ def push_loop():
                 state = hold
 
             # 结构化面板数据（警情卡 / 歌词）
+            show_police, show_music = read_panels()
             hs = read_hud_state()
-            police = hs.get("police")
+            police = hs.get("police") if show_police else None
             if police is not None:
                 age = time.time() - float(hs.get("police_at") or 0)
                 if age > 90:
@@ -440,7 +451,7 @@ def push_loop():
                 else:
                     state["police"] = police
                     state["police_age"] = max(0.0, time.time() - float(hs.get("police_changed_at") or 0))
-            music = hs.get("music")
+            music = hs.get("music") if show_music else None
             if music is not None and time.time() - float(hs.get("music_at") or 0) < 20:
                 state["music"] = music
 
