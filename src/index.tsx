@@ -174,7 +174,7 @@ function Content() {
     <>
       <PanelSection title="GameSub 字幕">
         <PanelSectionRow>
-          <Row label="插件版本" value="0.5.5" />
+          <Row label="插件版本" value="0.5.6" />
         </PanelSectionRow>
         <PanelSectionRow>
           <Row label="状态" value={st?.running ? "运行中" : "已停止"} color={st?.running ? "#4caf50" : "#9e9e9e"} />
