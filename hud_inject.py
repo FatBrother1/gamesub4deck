@@ -25,7 +25,7 @@ HOLD_SECONDS = 30.0
 POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警频（视为警情结束）
 POLICE_HOLD_SECONDS = 90.0   # 警频字幕在句子间隙最多保持 90 秒
 GAP_HOLD_SECONDS = 3.0       # 明确收到 GAP/格式变化后只保持 3 秒
-POLICE_STATUS_MAX_AGE = 60.0
+POLICE_STATUS_MAX_AGE = 180.0
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
 PANELS_FILE = "/home/deck/gamesub/panels.json"
 SETTINGS_FILE = "/home/deck/gamesub/settings.json"
@@ -907,16 +907,20 @@ def push_loop():
 
             # 警情卡/警频栈：先算“最新信息时间”，再决定卡片是否新鲜
             now_wall = time.time()
-            report_at = float(hs.get("police_report_at") or hs.get("police_changed_at") or 0)
+            report_at = float(hs.get("police_report_at") or 0)
+            changed_at = float(hs.get("police_changed_at") or 0)
             latest_at = report_at
             for item in hs.get("police_lines") or []:
                 if not isinstance(item, dict):
                     continue
                 if float(item.get("until") or 0) > now_wall and item.get("at"):
                     latest_at = max(latest_at, float(item["at"]))
+            # “X秒前”按最后一条通报/字幕算；存活判断还要算上任意 status 更新
+            # （部署、威胁、翻译细化等更新不会改 lastReport.updatedAt）。
             police_age = max(0.0, now_wall - latest_at)
+            activity_at = max(latest_at, changed_at)
             raw_police = hs.get("police") or {}
-            police_fresh = bool(raw_police) and police_age <= POLICE_STATUS_MAX_AGE
+            police_fresh = bool(raw_police) and (now_wall - activity_at) <= POLICE_STATUS_MAX_AGE
 
             police = raw_police if (chans["police"] and settings["panels"]["police"]
                                     and police_fresh) else None

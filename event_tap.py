@@ -12,7 +12,7 @@ import time
 
 STATE_DIR = "/home/deck/gamesub"
 STATE_FILE = os.path.join(STATE_DIR, "hud_state.json")
-MAX_POLICE_LINES = 3
+MAX_POLICE_LINES = 5
 
 state = {
     "police": None,            # 最新 police status
@@ -85,23 +85,33 @@ def _reading_seconds(zh, en):
 
 
 def remember_police_lines(event):
+    """更新警频行，返回 (是否还有未过期行, 是否有新增或文字更新)。
+
+    第二条用于强制落盘：新警频出现时不能被 10Hz 节流推迟，
+    否则左侧字幕要等下一次事件才刷新（实测可延迟数秒）。
+    """
     now = time.time()
     lines = state["police_lines"]
+    changed = False
     for key, zh, en, role in _police_entries(event):
         found = next((x for x in lines if x.get("key") == key), None)
         if found is None:
             lines.append({"key": key, "zh": zh, "en": en, "role": role, "at": now,
                           "until": now + _reading_seconds(zh, en)})
+            changed = True
         else:
             # 同一播报的重复快照：更新文字，但不无限续期
+            if found.get("zh") != zh or found.get("en") != en:
+                changed = True
             found.update(zh=zh, en=en)
-            if role:
+            if role and found.get("role") != role:
                 found["role"] = role
+                changed = True
     lines[:] = [x for x in lines if now < float(x.get("until") or 0)]
-    # 按“到达时间”排序/保留最新 3 条；不能按 until 排，否则长句会顶掉刚到的短句。
+    # 按“到达时间”排序/保留最新 N 条；不能按 until 排，否则长句会顶掉刚到的短句。
     lines.sort(key=lambda x: x.get("at", 0))
     del lines[:-MAX_POLICE_LINES]
-    return bool(lines)
+    return bool(lines), changed
 
 
 def handle(event):
@@ -143,7 +153,8 @@ def handle(event):
                 state["police_report_at"] = now
             elif not state.get("police_report_at"):
                 state["police_report_at"] = now
-            write_state()
+            # 警情事件稀疏，强制落盘，避免最后一次被 10Hz 节流吞掉
+            write_state(force=True)
     elif kind == "music":
         music = event.get("music")
         if isinstance(music, dict) and music.get("visible") is False:
@@ -168,7 +179,13 @@ def handle(event):
             state["police_changed_at"] = now
             last_report_sig = None
             last_police_sig = None
-        if not terminal and remember_police_lines(event):
+        has_lines, changed = (False, False)
+        if not terminal:
+            has_lines, changed = remember_police_lines(event)
+        if changed:
+            # 新警频行立即落盘，不等下一次写节流窗口
+            write_state(force=True)
+        elif has_lines:
             write_state()
         elif reason in ("reset", "gap", "stale_pcm", "audio_format", "eof", "quit", "lost"):
             write_state(force=terminal)
