@@ -49,10 +49,13 @@ def handle(event):
     if kind == "police":
         status = event.get("status")
         if status is None:
-            if state["police"] is not None:
+            # 音频间隙(gap/lost)不等于警情结束，保留上一份 status；
+            # 只有 reset/quit/eof 这类真正的会话事件才清空。
+            reason = event.get("reason") or ""
+            if reason in ("reset", "quit", "eof"):
                 state["police"] = None
                 state["police_changed_at"] = now
-            state["clear_reason"] = event.get("reason") or "police_clear"
+            state["clear_reason"] = reason or "police_clear"
             state["clear_at"] = now
         else:
             sig = json.dumps(status, sort_keys=True, ensure_ascii=False)

@@ -95,7 +95,9 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
   overlay v7 新增两个面板：
   - 左上警情卡（top 9.5%，避开血量/耐力条）：状态（失去目视/目视中/搜索中）+ 事实年龄 + 调度播报（meaning_zh）+ 载具描述，边框失视红色实线。
   - 右侧歌词：歌名/歌手 + 上/中/下三行，当前句高亮，`instrumental` 显示“纯音乐”。
-- 警情 45 秒无更新自动隐藏；歌词 20 秒无更新隐藏。
+- 警情 90 秒无更新自动隐藏；歌词 20 秒无更新隐藏。
+- **worker 在音频间隙会发 `police status=null`（reason=gap）**，不能当成警情结束；
+  `event_tap` 只在 reset/quit/eof 时清空，其余保留上一份 status。
 
 ## 其它坑
 

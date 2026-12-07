@@ -24,7 +24,7 @@ PUSH_INTERVAL = 0.1
 HOLD_SECONDS = 30.0
 POLICE_SILENCE_SECONDS = 60.0  # 警频一直显示，直到 60 秒没有新警频（视为警情结束）
 CAPTION_FILE = "/home/deck/gamesub/caption.json"
-OVERLAY_VERSION = 8
+OVERLAY_VERSION = 9
 
 INSTALL_JS_TEMPLATE = r"""
 (() => {
@@ -122,7 +122,8 @@ INSTALL_JS_TEMPLATE = r"""
 
   const POLICE_STATE = {
     lost: '失去目视', visual_lost: '失去目视', visual: '目视中', tracking: '目视中',
-    searching: '搜索中', search: '搜索中', reported: '已接到报案',
+    searching: '搜索中', search: '搜索中', reported: '已接到报案', suspected: '疑似发现',
+    wanted: '通缉中', wanted_lost: '失去目标', unknown: '警情',
   };
   const fmtAge = (sec) => {
     if (sec == null || isNaN(sec)) return '';
@@ -434,7 +435,7 @@ def push_loop():
             police = hs.get("police")
             if police is not None:
                 age = time.time() - float(hs.get("police_at") or 0)
-                if age > 45:
+                if age > 90:
                     police = None
                 else:
                     state["police"] = police
