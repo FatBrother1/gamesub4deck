@@ -87,6 +87,16 @@ worker 在句子间隙会回到 SEARCHING 并清空 /state。HUD 侧加 **30 秒
 - run-core.sh 加 pipefail；feeder 在 parec EOF 时非 0 退出。
 - 前端 mount 时 get_caption 同步档位，切换 await 结果。
 
+## 结构化 HUD（2026-12-07）
+
+- `event_tap.py` 接在 worker stdout 末端，把 `police`/`music`/`caption`/`resource_status`
+  事件落盘到 `/home/deck/gamesub/hud_state.json`（只回显重要事件到 journal）。
+- `hud_inject.py` 每轮读 hud_state.json，payload 附带 `police`/`police_age`/`music`；
+  overlay v7 新增两个面板：
+  - 左上警情卡：状态（失去目视/目视中/搜索中）+ 事实年龄 + 调度播报（meaning_zh）+ 载具描述，边框失视红色实线。
+  - 右侧歌词：歌名/歌手 + 上/中/下三行，当前句高亮，`instrumental` 显示“纯音乐”。
+- 警情 45 秒无更新自动隐藏；歌词 20 秒无更新隐藏。
+
 ## 其它坑
 
 - Decky 后端是 PyInstaller 的 Python，**没有 numpy/scipy**，所以 feeder 必须用 venv python。
