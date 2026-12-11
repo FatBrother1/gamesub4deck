@@ -52,6 +52,9 @@ PeaSyo 串流音频
 
 见 [docs/INSTALL.zh.md](docs/INSTALL.zh.md)（中文，含 PeaSyo 调试端口的正确配置方式）。
 
+上游引擎更新到 LocalizationPlus 2.2.5.2 时，先看 [docs/VEYRA-2.2.5.2.zh.md](docs/VEYRA-2.2.5.2.zh.md)：
+那里记录了哪些部分可以用在 Deck/本插件上、哪些不能（字幕库增量与本环境不匹配）。
+
 简版：
 
 1. 按 GameSub 官方说明准备资源包，解压到 `/home/deck/gamesub/GameSub`，并创建 venv 安装依赖。
@@ -70,7 +73,7 @@ run-core.sh      feeder | worker 管道（gamesub-core.service）
 src/index.tsx    QAM 前端
 dist/index.js    构建产物
 tools/           辅助脚本（xclip_lite.py：无 xclip 环境的 X11 剪贴板）
-docs/            安装文档与踩坑记录
+docs/            安装文档、踩坑记录、上游版本兼容性核查
 ```
 
 ## 构建前端

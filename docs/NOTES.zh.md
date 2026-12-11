@@ -249,3 +249,15 @@ worker 没有识别到该句警频（指纹库覆盖），不是 HUD 丢更新�
 
 调度实时显示已正常；按用户要求 `POLICE_STATUS_MAX_AGE` 90 → **30 秒**：
 最后一条警频/通报/状态更新后 30 秒收起卡片与兜底字幕栈。调度持续时仍常驻。
+
+## 上游 2.2.5.2 兼容性核查（2026-12-11，未改代码）
+
+核查了 `Veyra-LocalizationPlus-2.2.5.2` 升级包能否用在 Deck 上，详见
+[VEYRA-2.2.5.2.zh.md](VEYRA-2.2.5.2.zh.md)。要点：
+
+- 引擎 `app/gamesub` 可换，`web.py` / `__main__.py` / `config.py` / `engine.json`
+  **逐字节相同** —— 本插件的事件解析和设置完全不受影响，无需改代码。
+- 包的 `subtitle-update/` 字幕库增量基准对不上 Deck 现有库（0/15 匹配），**不能装**。
+- 包里的 HUD 布局编辑器与 LUT 预设依赖 Veyra 自己的 Qt HUD 与视频管线，
+  本插件走 CDP 注入 PeaSyo，用不上。
+- 新引擎的 `update_manager.py` 在引擎内无任何 import，不会自行联网。
